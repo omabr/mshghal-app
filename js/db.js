@@ -103,6 +103,8 @@ export async function loadAll() {
     try { d = JSON.parse(localStorage.getItem(LS) || 'null'); } catch { d = null; }
     S.data = d && d.settings ? d : seed();
     TABLES.forEach(t => (S.data[t] ||= []));
+    const me = S.data.profiles.find(p => p.id === 'demo-user');
+    if (me) S.profile = { ...S.profile, ...me, role: 'admin', active: true };
     persist();
   } else {
     const res = await Promise.all(TABLES.map(fetchAll));
@@ -114,13 +116,13 @@ export async function loadAll() {
 let live = null;
 export function subscribe() {
   if (S.mode !== 'cloud' || live) return;
-  live = S.sb.channel('ghurza-db').on('postgres_changes', { event: '*', schema: 'public' }, p => {
+  try { live = S.sb.channel('ghurza-db').on('postgres_changes', { event: '*', schema: 'public' }, p => {
     const t = p.table; if (!TABLES.includes(t)) return;
     const list = (S.data[t] ||= []);
     if (p.eventType === 'DELETE') { const id = p.old?.id; S.data[t] = list.filter(r => r.id !== id); }
     else if (p.new?.id) { const i = list.findIndex(r => r.id === p.new.id); if (i >= 0) list[i] = p.new; else list.push(p.new); }
     S.ver++; S.onData && S.onData();
-  }).subscribe();
+  }).subscribe(); } catch (e) { console.warn('realtime off', e); }
 }
 export function resetDemo() { try { localStorage.removeItem(LS); } catch { /* */ } S.data = seed(); S.ver++; persist(); S.onData && S.onData(); }
 
