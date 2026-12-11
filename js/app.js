@@ -11,7 +11,7 @@ const ROUTES = {
   inventory: { sec: 'inv', perm: 'inventory', r: renderInventory },
   item: { sec: 'inv', perm: 'inventory', r: renderItem, up: ['inventory', 'المخزون'] },
   sales: { sec: 'sal', perm: 'sales', r: renderSales },
-  sale: { sec: 'sal', perm: 'sales', r: renderSale, up: ['sales', 'المبيعات'] },
+  sale: { sec: 'sal', perm: 'sales', r: renderSale, up: ['sales', 'التجار'] },
   school: { sec: 'sch', perm: 'school', r: root => renderOrders(root, 'school') },
   pro: { sec: 'pro', perm: 'pro', r: root => renderOrders(root, 'pro') },
   order: { sec: 'sch', perm: null, r: renderOrder },
@@ -35,7 +35,7 @@ function upOf(name, id) {
   if ((name === 'reports' || name === 'setup') && id) return [name, name === 'reports' ? 'التقارير' : 'الإعدادات'];
   if (name === 'inventory' && id) return ['inventory', 'المخزون'];
   if (name === 'item') { const it = get('items', id); return it ? ['inventory-' + (it.cat === 'acc' ? 'acc' : 'fabric'), it.cat === 'acc' ? 'الكلف' : 'القماش'] : ['inventory', 'المخزون']; }
-  if (name === 'party') { const k = get('parties', id)?.kind; return { school: ['school', 'الزي المدرسي'], org: ['pro', 'الزي المهني'], trader: ['sales', 'المبيعات'], supplier: ['inventory', 'المخزون'] }[k] || ['home', 'الرئيسية']; }
+  if (name === 'party') { const k = get('parties', id)?.kind; return { school: ['school', 'الزي المدرسي'], org: ['pro', 'الزي المهني'], trader: ['sales', 'التجار'], supplier: ['inventory', 'المخزون'] }[k] || ['home', 'الرئيسية']; }
   return ROUTES[name].up || ['home', 'الرئيسية'];
 }
 
