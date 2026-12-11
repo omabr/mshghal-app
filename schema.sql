@@ -335,3 +335,143 @@ begin
           case when first then 'admin' else 'staff' end, first);
   return new;
 end $function$;
+
+-- ====================================================================
+-- الحسابات والمصاري (تطبيق erp/ على نفس الموقع ونفس قاعدة البيانات)
+-- غرزة = حركة البضاعة، الحسابات = حركة المصاري
+-- ====================================================================
+alter table public.items add column if not exists sale_price numeric;
+alter table public.items add column if not exists cost numeric;
+alter table public.stock_moves add column if not exists supplier_id text;
+alter table public.stock_moves add column if not exists batch_id text;
+create index if not exists stock_moves_batch_idx on public.stock_moves(batch_id);
+
+create table if not exists public.fin_settings (
+  id text primary key default 'main',
+  currency text default 'د.أ', tax numeric default 0, tax_no text, open_cash numeric default 0,
+  footer text, invoice_terms text,
+  created_at timestamptz default now(), created_by uuid default auth.uid(), archived boolean default false
+);
+create table if not exists public.fin_invoices (
+  id text primary key default gen_random_uuid()::text,
+  kind text not null check (kind in ('sale','purchase','wbill','quote')),
+  no int, date date, party text, order_id text,
+  lines jsonb default '[]'::jsonb,
+  discount numeric default 0, tax numeric default 0, paid numeric default 0,
+  ref text, note text, valid date, status text,
+  src jsonb default '[]'::jsonb,
+  created_at timestamptz default now(), created_by uuid default auth.uid(), updated_at timestamptz default now(), archived boolean default false
+);
+create table if not exists public.fin_payments (
+  id text primary key default gen_random_uuid()::text,
+  kind text not null check (kind in ('in','out')),
+  no int, date date, party text, amount numeric not null default 0, method text, note text,
+  order_id text, inv_id text,
+  created_at timestamptz default now(), created_by uuid default auth.uid(), archived boolean default false
+);
+create table if not exists public.fin_cheques (
+  id text primary key default gen_random_uuid()::text,
+  dir text not null default 'in' check (dir in ('in','out')),
+  no text, bank text, amount numeric not null default 0, due date, got date,
+  party text, to_party text, drawer text, endorser text, payee text,
+  status text not null default 'pending' check (status in ('pending','cleared','returned','endorsed')),
+  done date, reason text, note text, order_id text,
+  created_at timestamptz default now(), created_by uuid default auth.uid(), archived boolean default false
+);
+create table if not exists public.fin_expenses (
+  id text primary key default gen_random_uuid()::text,
+  date date, cat text, amount numeric not null default 0, note text, order_id text,
+  created_at timestamptz default now(), created_by uuid default auth.uid(), archived boolean default false
+);
+create table if not exists public.fin_orders (
+  id text primary key,
+  prices jsonb default '{}'::jsonb,
+  mode text default 'delivery' check (mode in ('delivery','order')),
+  note text,
+  created_at timestamptz default now(), created_by uuid default auth.uid(), updated_at timestamptz default now(), archived boolean default false
+);
+create table if not exists public.fin_marks (
+  id text primary key, note text,
+  created_at timestamptz default now(), created_by uuid default auth.uid(), archived boolean default false
+);
+create index if not exists fin_invoices_party_idx on public.fin_invoices(party);
+create index if not exists fin_invoices_order_idx on public.fin_invoices(order_id);
+create index if not exists fin_payments_party_idx on public.fin_payments(party);
+create index if not exists fin_cheques_party_idx on public.fin_cheques(party);
+create index if not exists fin_cheques_due_idx on public.fin_cheques(due);
+
+-- صلاحية الحسابات: المدير، أو موظف إله perms.finance = view/edit
+create or replace function public.can_finance(lvl text default 'view') returns boolean
+language sql security definer stable set search_path = public as $$
+  select exists(
+    select 1 from public.profiles p
+    where p.id = auth.uid() and p.active
+      and (p.role = 'admin'
+           or coalesce(p.perms->>'finance', 'none') = 'edit'
+           or (lvl = 'view' and coalesce(p.perms->>'finance', 'none') = 'view'))
+  )
+$$;
+revoke execute on function public.can_finance(text) from public, anon;
+grant execute on function public.can_finance(text) to authenticated;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['fin_settings','fin_invoices','fin_payments','fin_cheques','fin_expenses','fin_orders','fin_marks'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists sel_%1$s on public.%1$I', t);
+    execute format('drop policy if exists ins_%1$s on public.%1$I', t);
+    execute format('drop policy if exists upd_%1$s on public.%1$I', t);
+    execute format('drop policy if exists del_%1$s on public.%1$I', t);
+    execute format('create policy sel_%1$s on public.%1$I for select to authenticated using (public.can_finance(''view''))', t);
+    execute format('create policy ins_%1$s on public.%1$I for insert to authenticated with check (public.can_finance(''edit''))', t);
+    execute format('create policy upd_%1$s on public.%1$I for update to authenticated using (public.can_finance(''edit'')) with check (public.can_finance(''edit''))', t);
+    execute format('create policy del_%1$s on public.%1$I for delete to authenticated using (public.can_finance(''edit''))', t);
+    execute format('revoke all on public.%I from anon', t);
+    execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+    execute format('drop trigger if exists audit_%1$s on public.%1$I', t);
+    execute format('create trigger audit_%1$s after insert or update or delete on public.%1$I for each row execute function public.audit()', t);
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;
+
+create sequence if not exists public.seq_fin_sale;
+create sequence if not exists public.seq_fin_purchase;
+create sequence if not exists public.seq_fin_wbill;
+create sequence if not exists public.seq_fin_quote;
+create sequence if not exists public.seq_fin_pay_in;
+create sequence if not exists public.seq_fin_pay_out;
+create or replace function public.fin_assign_no() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare seq text; cur bigint;
+begin
+  if TG_TABLE_NAME = 'fin_invoices' then seq := 'public.seq_fin_' || new.kind;
+  else seq := 'public.seq_fin_pay_' || new.kind; end if;
+  if new.no is null then
+    new.no := nextval(seq);
+  else
+    execute format('select case when is_called then last_value else last_value - 1 end from %s', seq) into cur;
+    if new.no > cur then perform setval(seq, new.no, true); end if;
+  end if;
+  return new;
+end $$;
+revoke execute on function public.fin_assign_no() from public, anon, authenticated;
+drop trigger if exists fin_assign_no on public.fin_invoices;
+create trigger fin_assign_no before insert on public.fin_invoices for each row execute function public.fin_assign_no();
+drop trigger if exists fin_assign_no on public.fin_payments;
+create trigger fin_assign_no before insert on public.fin_payments for each row execute function public.fin_assign_no();
+
+create or replace function public.fin_touch() returns trigger
+language plpgsql set search_path = public as $$
+begin new.updated_at := now(); return new; end $$;
+revoke execute on function public.fin_touch() from public, anon, authenticated;
+drop trigger if exists fin_touch on public.fin_invoices;
+create trigger fin_touch before update on public.fin_invoices for each row execute function public.fin_touch();
+drop trigger if exists fin_touch on public.fin_orders;
+create trigger fin_touch before update on public.fin_orders for each row execute function public.fin_touch();
+
+insert into public.fin_settings(id, currency, tax, open_cash, footer)
+values ('main', 'د.أ', 0, 0, 'البضاعة المباعة لا ترد ولا تستبدل إلا بعد 3 أيام وبحالتها الأصلية')
+on conflict (id) do nothing;

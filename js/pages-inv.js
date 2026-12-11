@@ -1,6 +1,6 @@
 // المخزون (قماش + كلف + أثواب) والمبيعات للتجار
 import { h, icon, sheet, field, input, numInput, select, toast, ask, askText, more, empty, chip, fmt, round, today, fdate, match, sumObj } from './core.js';
-import { S, all, active, get, insert, insertMany, update, nextNo } from './db.js';
+import { S, all, active, get, insert, insertMany, update, nextNo, uid } from './db.js';
 import { itemLabel, itemQty, itemRolls, rollQty, rollState, isLow, autoAlloc, nextRollCode, partyName, STOCK_KIND, SALE_STATUS, colorName } from './logic.js';
 import { pageHead, btn, guard, can, go, docPreview, table, menuSheet, segTabs, searchBox, row, avatar } from './ui.js';
 import { itemForm, itemCombo, partyCombo, colorDot, formSheet } from './forms.js';
@@ -281,11 +281,12 @@ export function purchaseForm(itemId) {
       if (!qs.length) throw new Error('اكتب وزن أو طول الأثواب');
       let code = nextRollCode();
       const rolls = await insertMany('rolls', qs.map(q => ({ code: code++, item_id: it.id, qty: q, supplier_id: st.supplier_id, date: st.date, notes: st.notes })));
-      await insertMany('stock_moves', rolls.map(r => ({ date: st.date, item_id: it.id, roll_id: r.id, qty: r.qty, kind: 'purchase', ref_table: 'rolls', ref_id: r.id, note: st.notes })));
+      const batch = uid();
+      await insertMany('stock_moves', rolls.map(r => ({ date: st.date, item_id: it.id, roll_id: r.id, qty: r.qty, kind: 'purchase', ref_table: 'rolls', ref_id: r.id, note: st.notes, supplier_id: st.supplier_id, batch_id: batch })));
       toast(`تمت إضافة ${rolls.length} ثوب`);
     } else {
       if (!(+st.qty > 0)) throw new Error('اكتب الكمية');
-      await insert('stock_moves', { date: st.date, item_id: it.id, roll_id: null, qty: +st.qty, kind: 'purchase', ref_table: null, ref_id: null, note: [st.supplier_id ? partyName(st.supplier_id) : '', st.notes].filter(Boolean).join(' · ') });
+      await insert('stock_moves', { date: st.date, item_id: it.id, roll_id: null, qty: +st.qty, kind: 'purchase', ref_table: null, ref_id: null, note: [st.supplier_id ? partyName(st.supplier_id) : '', st.notes].filter(Boolean).join(' · '), supplier_id: st.supplier_id, batch_id: uid() });
       toast('تمت الإضافة');
     }
     return st.item_id;

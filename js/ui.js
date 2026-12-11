@@ -13,12 +13,15 @@ export const SECTIONS = [
   { k: 'reports', label: 'التقارير', icon: 'chart', sec: 'rep', extra: true },
   { k: 'setup', label: 'الإعدادات', icon: 'sliders', sec: 'set', extra: true },
 ];
-export const PERM_SECTIONS = SECTIONS.filter(s => s.k !== 'home');
+// «الحسابات والمصاري» تطبيق منفصل على نفس الموقع (erp/) — مخفي عن الموظف إلا إذا المدير فعّله
+export const PERM_SECTIONS = [...SECTIONS.filter(s => s.k !== 'home'), { k: 'finance', label: 'الحسابات والمصاري', icon: 'cash', sec: 'rep', hint: 'الفواتير والقبض والشكات والأرباح' }];
+export const permDefault = sec => (sec === 'setup' ? 'view' : sec === 'finance' ? 'none' : 'edit');
+export const FIN_URL = 'erp/';
 
 export function can(sec, lvl = 'view') {
   const p = S.profile; if (!p) return false;
   if (p.role === 'admin') return true;
-  const v = (p.perms || {})[sec] ?? (sec === 'setup' ? 'view' : 'edit');
+  const v = (p.perms || {})[sec] ?? permDefault(sec);
   return lvl === 'view' ? v !== 'none' : v === 'edit';
 }
 export const isAdmin = () => S.profile?.role === 'admin';

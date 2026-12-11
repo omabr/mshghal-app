@@ -2,7 +2,7 @@
 import { h, icon, sheet, field, input, numInput, select, seg, toast, ask, empty, chip, fmt, round, today, fdate, match, sumObj, sizesText, imageToDataURL, daysSince, addDays, combo } from './core.js';
 import { S, all, active, get, update, upsertSettings, settings, fetchAudit, importAll, resetDemo, TABLES, loginName } from './db.js';
 import { ORDER_KIND, MOVE_KIND, KIND_LABEL, STOCK_KIND, SALE_STATUS, orderCalc, orderMoves, orderStatus, isLate, isDone, orderNo, orderMaterials, lineLabel, partyName, wsName, wtName, ptName, sewId, finishTypes, itemLabel, itemQty, itemRolls, isLow, lowItems, workshopCalc, piecesByStage, quoteTotal, quoteStatus, userName, colorName } from './logic.js';
-import { pageHead, btn, guard, can, isAdmin, go, docPreview, table, zero, exportXlsx, downloadBlob, PERM_SECTIONS, SECTIONS, segTabs, searchBox, row, avatar, menuSheet, contactBtns } from './ui.js';
+import { pageHead, btn, guard, can, isAdmin, go, docPreview, table, zero, exportXlsx, downloadBlob, PERM_SECTIONS, SECTIONS, segTabs, searchBox, row, avatar, menuSheet, contactBtns, permDefault, FIN_URL } from './ui.js';
 import { saleForm, purchaseForm } from './pages-inv.js';
 import { partyForm, partyCombo, itemCombo, workshopForm, wsCombo, pieceTypeForm, colorForm, sizeGroupForm, simpleNameForm, colorDot } from './forms.js';
 import { orderCard, moveDetail, orderForm, quoteForm, movePicker } from './pages-orders.js';
@@ -16,7 +16,8 @@ export function renderHome(root) {
     h('button', { class: 'search-pill', onclick: globalSearch }, icon('search'), 'ابحث عن أي إشي…')));
   const ob = onboarding(); if (ob) root.append(ob);
   root.append(h('div', { class: 'big-tiles' }, SECTIONS.filter(s => s.k !== 'home' && !s.extra && can(s.k)).map(s =>
-    h('a', { class: 'btile', href: '#' + s.k, 'data-sec': s.sec }, h('span', { class: 'ti' }, icon(s.icon)), h('b', null, s.label)))));
+    h('a', { class: 'btile', href: '#' + s.k, 'data-sec': s.sec }, h('span', { class: 'ti' }, icon(s.icon)), h('b', null, s.label))),
+    can('finance') ? h('a', { class: 'btile', href: FIN_URL, 'data-sec': 'rep' }, h('span', { class: 'ti' }, icon('cash')), h('b', null, 'الحسابات')) : null));
 }
 // خطوات البداية لحساب جديد
 const OB_KEY = 'ghurza_ob_hide';
@@ -107,7 +108,7 @@ export function renderParty(root, id) {
   const kind = p.kind === 'org' ? 'pro' : 'school';
   root.append(pageHead({ title: p.name, sub: [KIND_LABEL[p.kind], p.contact, p.address].filter(Boolean).join(' · '), img: p.logo, ic: p.kind === 'school' ? 'school' : p.kind === 'org' ? 'brief' : p.kind === 'trader' ? 'cart' : 'truck',
     actions: isCust && can(kind, 'edit') ? [btn('طلبية جديدة', 'plus', () => orderForm(kind, { customer_id: id }), 'primary')] : p.kind === 'trader' && can('sales', 'edit') ? [btn('بيع جديد', 'plus', () => saleForm({ trader_id: id }), 'primary')] : [],
-    menu: [ed && ['تعديل البيانات', 'edit', () => partyForm(p.kind, p)], isCust && can('quotes', 'edit') && ['عرض سعر جديد', 'quote', () => quoteForm({ kind, customer_id: id })], ed && [p.archived ? 'إرجاع من الأرشيف' : 'أرشفة', 'archive', guard(async () => { await update('parties', id, { archived: !p.archived }); toast('تم'); })]] }));
+    menu: [ed && ['تعديل البيانات', 'edit', () => partyForm(p.kind, p)], can('finance') && ['كشف الحساب المالي', 'cash', () => (location.href = FIN_URL + '#st-' + id)], isCust && can('quotes', 'edit') && ['عرض سعر جديد', 'quote', () => quoteForm({ kind, customer_id: id })], ed && [p.archived ? 'إرجاع من الأرشيف' : 'أرشفة', 'archive', guard(async () => { await update('parties', id, { archived: !p.archived }); toast('تم'); })]] }));
   const c = contactBtns(p.phone); if (c) root.append(c);
   if (isCust) {
     const open = orders.filter(o => !isDone(o));
@@ -162,7 +163,7 @@ export function renderWorkshop(root, id) {
     foot: ['', '', '', 'المجموع', fmt(c.outNow), ''], sigs: ['توقيع المشغل', 'توقيعنا'] });
   root.append(pageHead({ title: w.name, sub: (w.types || []).map(wtName).join(' · '),
     ic: 'scissors',
-    menu: [['كشف الكميات', 'printer', () => docPreview(statementDoc())], ed && ['تعديل المشغل', 'edit', () => workshopForm(w)], ed && [w.archived ? 'إرجاع من الأرشيف' : 'أرشفة', 'archive', guard(async () => { await update('workshops', id, { archived: !w.archived }); toast('تم'); })]] }));
+    menu: [['كشف الكميات', 'printer', () => docPreview(statementDoc())], can('finance') && ['حساب الأجور والدفعات', 'cash', () => (location.href = FIN_URL + '#stw-' + id)], ed && ['تعديل المشغل', 'edit', () => workshopForm(w)], ed && [w.archived ? 'إرجاع من الأرشيف' : 'أرشفة', 'archive', guard(async () => { await update('workshops', id, { archived: !w.archived }); toast('تم'); })]] }));
   const cb = contactBtns(w.phone); if (cb) root.append(cb);
   const sewRem = c.sewOrders.reduce((a, x) => a + x.remaining, 0);
   root.append(h('div', { class: 'hero' },
@@ -400,8 +401,8 @@ function userForm(p) {
   const drawP = () => {
     permRows.innerHTML = '';
     PERM_SECTIONS.forEach(s => {
-      const v = st.perms[s.k] ?? (s.k === 'setup' ? 'view' : 'edit');
-      permRows.append(h('div', { class: 'li' }, h('div', { class: 'lt' }, h('b', null, s.label)), seg([{ v: 'none', l: 'مخفي' }, { v: 'view', l: 'عرض' }, { v: 'edit', l: 'تعديل' }], v, nv => (st.perms[s.k] = nv))));
+      const v = st.perms[s.k] ?? permDefault(s.k);
+      permRows.append(h('div', { class: 'li' }, h('div', { class: 'lt' }, h('b', null, s.label), s.hint ? h('span', null, s.hint) : null), seg([{ v: 'none', l: 'مخفي' }, { v: 'view', l: 'عرض' }, { v: 'edit', l: 'تعديل' }], v, nv => (st.perms[s.k] = nv))));
     });
   };
   drawP();

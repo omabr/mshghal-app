@@ -1,7 +1,7 @@
 // تشغيل التطبيق: الدخول، الهيكل، التنقل
 import { h, icon, toast, field, input, $ } from './core.js';
 import { S, connect, loadAll, loadProfile, signIn, signUp, signOut, settings, get, subscribe, loginName } from './db.js';
-import { SECTIONS, can, framed, menuSheet, brandEl } from './ui.js';
+import { SECTIONS, can, framed, menuSheet, brandEl, FIN_URL } from './ui.js';
 import { renderInventory, renderItem, renderSales, renderSale } from './pages-inv.js';
 import { renderOrders, renderOrder, renderQuotes, renderQuote } from './pages-orders.js';
 import { renderHome, renderWorkshops, renderWorkshop, renderReports, renderSetup, globalSearch, renderParty, quickAdd, computeAlerts, alertsSheet } from './pages-misc.js';
@@ -59,6 +59,7 @@ function buildShell() {
     SECTIONS.filter(s => !s.extra && (s.k === 'home' || can(s.k))).map(navA),
     h('div', { class: 'foot' },
       SECTIONS.filter(s => s.extra && can(s.k)).map(s => h('a', { class: 'nav-a sm', href: '#' + s.k, 'data-k': s.k, 'data-sec': s.sec }, icon(s.icon), s.label)),
+      can('finance') ? h('a', { class: 'nav-a sm', href: FIN_URL }, icon('cash'), 'الحسابات والمصاري') : null,
       h('button', { class: 'nav-a sm', onclick: userMenu }, icon('user'), h('span', { class: 'el' }, S.profile?.full_name || loginName(S.profile) || 'الحساب'))));
   const tb = [['home', 'الرئيسية', 'home'], ['school', 'المدرسي', 'school'], ['+', '', 'plus'], ['pro', 'المهني', 'brief'], ['inventory', 'المخزون', 'box']];
   tabbar = h('nav', { class: 'tabbar' }, tb.map(([k, l, ic]) => k === '+'
@@ -79,6 +80,7 @@ function openDrawer() {
     h('div', { class: 'dr-h' }, brandEl(true), h('button', { class: 'icon-btn sm', 'aria-label': 'إغلاق', onclick: close }, icon('x'))),
     h('div', { class: 'dr-user' }, h('span', { class: 'av' }, icon('user')), h('div', null, h('b', null, p?.full_name || loginName(p) || 'الحساب'), h('span', null, p?.role === 'admin' ? 'مدير' : 'موظف'))),
     h('div', { class: 'dr-list' },
+      can('finance') ? it('الحسابات والمصاري', 'cash', () => (location.href = FIN_URL)) : null,
       can('reports') ? it('التقارير', 'chart', () => (location.hash = 'reports')) : null,
       can('setup') ? it('الإعدادات', 'sliders', () => (location.hash = 'setup')) : null),
     h('div', { class: 'dr-list foot' },

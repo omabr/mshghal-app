@@ -2,7 +2,7 @@
 import { h, icon, sheet, field, input, numInput, select, toast, ask, askText, more, empty, chip, fmt, round, today, fdate, match, sumObj, sizeGrid, sizesText, cleanSizes, imageToDataURL, addDays, daysSince } from './core.js';
 import { S, all, active, get, insert, update, nextNo, uid, settings } from './db.js';
 import { ORDER_KIND, MOVE_KIND, QUOTE_STATUS, orderCalc, orderMoves, orderStatus, isLate, isDone, orderNo, availFor, cancelBreaks, orderMaterials, lineLabel, partyName, wsName, wtName, ptName, ptSizes, sewId, finishTypes, itemLabel, colorName, quoteTotal, quoteStatus, userName } from './logic.js';
-import { pageHead, btn, guard, can, go, docPreview, table, zero, menuSheet, segTabs, searchBox, row, avatar } from './ui.js';
+import { pageHead, btn, guard, can, go, docPreview, table, zero, menuSheet, segTabs, searchBox, row, avatar, FIN_URL } from './ui.js';
 import { partyCombo, ptCombo, colorCombo, wsCombo, colorDot, formSheet, pieceTypeForm } from './forms.js';
 import { matLines, checkOut, stockOut, stockBack, reverseStock } from './pages-inv.js';
 
@@ -153,7 +153,7 @@ export function renderOrder(root, id) {
   const cust = get('parties', o.customer_id);
   root.append(pageHead({ title: partyName(o.customer_id), sub: `${orderNo(o)} · ${o.season || ''}${o.due ? ' · التسليم ' + fdate(o.due) : ''}`, img: cust?.logo, ic: o.kind === 'pro' ? 'brief' : 'school',
     actions: ed ? [btn('تسجيل حركة', 'bolt', () => movePicker(o), 'primary')] : [],
-    menu: [ed && ['تعديل الطلبية', 'edit', () => orderForm(o.kind, o)], ['طباعة الملخص', 'printer', () => docPreview(orderDoc(o))],
+    menu: [ed && ['تعديل الطلبية', 'edit', () => orderForm(o.kind, o)], can('finance') && ['الحساب المالي للطلبية', 'cash', () => (location.href = FIN_URL + '#ord-' + o.id)], ['طباعة الملخص', 'printer', () => docPreview(orderDoc(o))],
       cust && ['صفحة ' + (o.kind === 'pro' ? 'الجهة' : 'المدرسة'), 'building', () => go('party-' + cust.id)],
       can(secOf(o.kind), 'edit') && ['تكرار الطلبية لموسم جديد', 'repeat', () => duplicateOrder(o)],
       ed && ['خيارات أخرى (إغلاق، إلغاء، أرشفة)', 'dots', () => orderMore(o)]] }));
