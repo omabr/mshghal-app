@@ -1,7 +1,7 @@
 // طلبيات الزي المدرسي والمهني، الحركات (إرسال/استلام/تسليم)، وعروض الأسعار
-import { h, icon, sheet, field, input, numInput, select, toast, ask, askText, empty, chip, fmt, round, today, fdate, match, sumObj, sizeGrid, sizesText, cleanSizes, imageToDataURL, addDays, daysSince } from './core.js';
+import { h, icon, sheet, field, input, numInput, select, toast, ask, askText, more, empty, chip, fmt, round, today, fdate, match, sumObj, sizeGrid, sizesText, cleanSizes, imageToDataURL, addDays, daysSince } from './core.js';
 import { S, all, active, get, insert, update, nextNo, uid, settings } from './db.js';
-import { ORDER_KIND, MOVE_KIND, QUOTE_STATUS, orderCalc, orderMoves, orderStatus, isLate, isDone, orderNo, availFor, orderMaterials, lineLabel, partyName, wsName, wtName, ptName, ptSizes, sewId, finishTypes, itemLabel, colorName, quoteTotal, quoteStatus, userName } from './logic.js';
+import { ORDER_KIND, MOVE_KIND, QUOTE_STATUS, orderCalc, orderMoves, orderStatus, isLate, isDone, orderNo, availFor, cancelBreaks, orderMaterials, lineLabel, partyName, wsName, wtName, ptName, ptSizes, sewId, finishTypes, itemLabel, colorName, quoteTotal, quoteStatus, userName } from './logic.js';
 import { pageHead, btn, guard, can, go, docPreview, table, zero, menuSheet, segTabs, searchBox, row, avatar } from './ui.js';
 import { partyCombo, ptCombo, colorCombo, wsCombo, colorDot, formSheet, pieceTypeForm } from './forms.js';
 import { matLines, checkOut, stockOut, stockBack, reverseStock } from './pages-inv.js';
@@ -44,17 +44,38 @@ export function renderOrders(root, kind) {
   };
   draw();
 }
+// وين معظم قطع الطلبية هلأ
+export function orderWhere(o, c = orderCalc(o)) {
+  const t = c.tot;
+  if (!t.ordered && !t.delivered) return null;
+  if (t.ordered && t.delivered >= t.ordered) return ['مسلّمة كاملة', 'ok'];
+  const b = [];
+  if (c.hasMat || t.recvSew) b.push(['عند الخياطة', t.atSew]);
+  b.push(['عندنا قبل التشطيب', t.atUs]);
+  for (const [sid, n] of Object.entries(t.atFin)) b.push(['عند ال' + wtName(sid), n]);
+  b.push(['جاهزة عندنا', t.ready]);
+  const top = b.filter(x => x[1] > 0).sort((a, b) => b[1] - a[1])[0];
+  if (!top) return c.hasMat ? ['عند الخياطة', ''] : ['لسا ما بلّشت', ''];
+  return [top[0] + ' · ' + fmt(top[1]), top[0].startsWith('جاهزة') ? 'acc' : ''];
+}
 export function orderCard(o) {
-  const c = orderCalc(o), [stl, stc] = orderStatus(o), late = isLate(o);
+  const c = orderCalc(o), late = isLate(o), w = orderWhere(o, c);
+  const pct = c.tot.ordered ? Math.round((c.tot.delivered / c.tot.ordered) * 100) : 0;
   return h('a', { class: 'card oc', href: '#order-' + o.id },
-    h('div', { class: 'oc-h' }, custAvatar(o.customer_id), h('div', { class: 'lt' }, h('b', null, partyName(o.customer_id)), h('span', null, `${orderNo(o)} · ${o.due ? 'التسليم ' + fdate(o.due) : o.season || ''}`)),
-      late ? chip('متأخرة', 'bad') : chip(stl, stc)),
+    h('div', { class: 'oc-h' }, custAvatar(o.customer_id), h('div', { class: 'lt' }, h('b', null, partyName(o.customer_id)), h('span', null, `${orderNo(o)}${o.due ? ' · التسليم ' + fdate(o.due) : ''}`)),
+      late ? chip('متأخرة', 'bad') : o.status === 'cancelled' ? chip('ملغاة', 'bad') : null),
     progress(c.tot),
-    h('div', { class: 'oc-f' }, h('span', null, `مسلّم ${fmt(c.tot.delivered)} من ${fmt(c.tot.ordered)}`), c.tot.ready ? h('span', null, `جاهز ${fmt(c.tot.ready)}`) : null));
+    h('div', { class: 'oc-f' }, w ? h('span', { class: 'chip ' + w[1] }, icon('pin'), w[0]) : h('span'), h('span', { class: 'num' }, pct + '% مسلّم')));
 }
 
 // ===================== نموذج الطلبية =====================
-function lineEditor(kind, l, onRemove, idx) {
+// آخر تصميم لنفس القطعة عند نفس الزبون (بنتذكره تلقائياً)
+function lastDesign(customerId, ptId) {
+  const os = all('orders').filter(o => o.customer_id === customerId).sort((a, b) => b.no - a.no);
+  for (const o of os) { const l = (o.lines || []).find(x => x.piece_type_id === ptId && ((x.stages || []).length || x.design || x.image)); if (l) return l; }
+  return null;
+}
+function lineEditor(kind, l, onRemove, idx, ctx = {}) {
   const box = h('div', { class: 'lbox' });
   const draw = () => {
     box.innerHTML = '';
@@ -65,21 +86,27 @@ function lineEditor(kind, l, onRemove, idx) {
       const i = (l.stages || []).indexOf(t.id);
       return h('button', { type: 'button', class: i >= 0 ? 'on' : '', onclick() { l.stages = i >= 0 ? l.stages.filter(x => x !== t.id) : [...(l.stages || []), t.id]; draw(); } }, i >= 0 && l.stages.length > 1 ? h('span', { class: 'o' }, i + 1) : null, t.name);
     }));
-    const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: guard(async e => { const f = e.target.files[0]; if (f) { l.image = await imageToDataURL(f, 520); draw(); } }) });
+    const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: guard(async e => { const f = e.target.files[0]; if (f) { l.image = await imageToDataURL(f, 480); draw(); } }) });
+    const hasSt = (l.stages || []).length > 0;
     box.append(
-      h('div', { class: 'lbox-h' }, h('span', { class: 'chip acc' }, String(idx + 1)), h('b', null, pt ? lineLabel(l) : 'قطعة جديدة'), h('button', { type: 'button', class: 'icon-btn sm', 'aria-label': 'حذف', onclick: onRemove }, icon('trash'))),
+      h('div', { class: 'lbox-h' }, h('span', { class: 'chip acc' }, String(idx + 1)), h('b', null, pt ? lineLabel(l) : 'قطعة'), h('button', { type: 'button', class: 'icon-btn sm', 'aria-label': 'حذف', onclick: onRemove }, icon('trash'))),
       h('div', { class: 'two', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,220px),1fr))', gap: '10px' } },
-        field('نوع القطعة', ptCombo(kind, l.piece_type_id, v => { l.piece_type_id = v; l.config = null; draw(); })),
+        field('القطعة', ptCombo(kind, l.piece_type_id, v => {
+          l.piece_type_id = v; l.config = null;
+          const prev = v && ctx.customer && ctx.customer() ? lastDesign(ctx.customer(), v) : null;
+          if (prev && !(l.stages || []).length && !l.design) { l.stages = [...(prev.stages || [])]; l.design = prev.design || ''; l.image = prev.image || null; if (prev.color_id && !l.color_id) l.color_id = prev.color_id; toast('جبنا التصميم والتشطيب من آخر طلبية لنفس الزبون', 'ok'); }
+          draw();
+        })),
         field('اللون', colorCombo(l.color_id, v => (l.color_id = v)))),
-      pt ? field('التشكيلة', h('div', { class: 'pick' },
-        h('button', { type: 'button', class: !l.config ? 'on' : '', onclick() { l.config = null; draw(); } }, 'بدون'),
-        cfgs.map(c => h('button', { type: 'button', class: l.config === c ? 'on' : '', onclick() { l.config = c; draw(); } }, c)),
-        h('button', { type: 'button', onclick: guard(() => addConfig(pt, l, draw)) }, '+ تشكيلة'))) : null,
-      pt ? field('الكميات حسب المقاس', sizeGrid({ sizes: ptSizes(pt.id), value: l.sizes, onChange: v => (l.sizes = v) })) : null,
-      fins.length ? field('مراحل التشطيب بعد الخياطة', stBox, { hint: 'اختار بالترتيب اللي بتمر فيه القطعة. بدون اختيار = جاهزة بعد الخياطة' }) : null,
-      (l.stages || []).length ? field('ملاحظات التصميم', h('textarea', { class: 'inp', value: l.design || '', placeholder: 'مكان الشعار، المقاس، ألوان الخيط…', oninput(e) { l.design = e.target.value; } })) : null,
-      (l.stages || []).length ? h('div', { class: 'row-g' }, l.image ? h('img', { src: l.image, style: { width: '64px', height: '64px', objectFit: 'contain', borderRadius: '10px', border: '1px solid var(--line)' } }) : null,
-        h('button', { type: 'button', class: 'btn ghost sm', onclick: () => file.click() }, icon('upload'), l.image ? 'تغيير صورة التصميم' : 'صورة التصميم'), l.image ? h('button', { type: 'button', class: 'btn ghost sm', onclick() { l.image = null; draw(); } }, 'إزالة') : null, file) : null);
+      cfgs.length ? field('التشكيلة', h('div', { class: 'pick' },
+        cfgs.map(c => h('button', { type: 'button', class: l.config === c ? 'on' : '', onclick() { l.config = l.config === c ? null : c; draw(); } }, c)))) : null,
+      pt ? field('الكميات', sizeGrid({ sizes: ptSizes(pt.id), value: l.sizes, onChange: v => (l.sizes = v) })) : null,
+      pt && fins.length ? field('بعد الخياطة بتروح على', stBox) : null,
+      pt ? more(hasSt ? 'التصميم وخيارات أكثر' : 'خيارات أكثر',
+        hasSt ? field('ملاحظات التصميم', h('textarea', { class: 'inp', value: l.design || '', placeholder: 'مكان الشعار، المقاس، لون الخيط…', oninput(e) { l.design = e.target.value; } })) : null,
+        hasSt ? h('div', { class: 'row-g' }, l.image ? h('img', { src: l.image, style: { width: '64px', height: '64px', objectFit: 'contain', borderRadius: '12px', border: '1px solid var(--line)' } }) : null,
+          h('button', { type: 'button', class: 'btn ghost sm', onclick: () => file.click() }, icon('upload'), l.image ? 'تغيير الصورة' : 'صورة التصميم'), l.image ? h('button', { type: 'button', class: 'btn ghost sm', onclick() { l.image = null; draw(); } }, 'إزالة') : null, file) : null,
+        h('button', { type: 'button', class: 'btn ghost sm', onclick: guard(() => addConfig(pt, l, draw)) }, icon('plus'), 'تشكيلة جديدة لهاي القطعة')) : null);
   };
   draw();
   return box;
@@ -99,17 +126,18 @@ export function orderForm(kind, o = {}) {
     st.lines.forEach((l, i) => linesBox.append(lineEditor(kind, l, guard(async () => {
       if (o.id && orderMoves(o.id).some(m => !m.cancelled && (m.lines || []).some(x => x.line_id === l.id))) { toast('هاي القطعة عليها حركات، ما بتنحذف', 'warn'); return; }
       st.lines.splice(i, 1); drawLines();
-    }), i)));
+    }), i, { customer: () => st.customer_id })));
     linesBox.append(h('button', { type: 'button', class: 'btn soft block', onclick() { st.lines.push({ id: uid().slice(0, 8), piece_type_id: null, config: null, color_id: null, sizes: {}, stages: [], design: '' }); drawLines(); } }, icon('plus'), 'إضافة قطعة'));
   };
   drawLines();
   const body = h('div', { class: 'form' },
-    field(K.custLabel, partyCombo(K.cust, st.customer_id, v => (st.customer_id = v)), { req: true }),
-    h('div', { class: 'two' }, field('الموسم', input({ value: st.season, oninput(e) { st.season = e.target.value; } })),
-      field('تاريخ الطلبية', input({ type: 'date', value: st.date, onchange(e) { st.date = e.target.value; } })),
-      field('موعد التسليم المتوقع', input({ type: 'date', value: st.due, onchange(e) { st.due = e.target.value; } }))),
-    field('القطع المطلوبة', linesBox),
-    field('ملاحظات', h('textarea', { class: 'inp', value: st.notes, oninput(e) { st.notes = e.target.value; } })));
+    h('div', { class: 'two' }, field(K.custLabel, partyCombo(K.cust, st.customer_id, v => (st.customer_id = v))),
+      field('موعد التسليم', input({ type: 'date', value: st.due, onchange(e) { st.due = e.target.value; } }))),
+    field('القطع', linesBox),
+    more('تفاصيل إضافية',
+      h('div', { class: 'two' }, field('الموسم', input({ value: st.season, oninput(e) { st.season = e.target.value; } })),
+        field('تاريخ الطلبية', input({ type: 'date', value: st.date, onchange(e) { st.date = e.target.value; } }))),
+      field('ملاحظات', h('textarea', { class: 'inp', value: st.notes, oninput(e) { st.notes = e.target.value; } }))));
   return formSheet(o.id ? 'تعديل الطلبية' : K.one + ' جديدة', body, async () => {
     if (!st.customer_id) throw new Error('اختار ' + K.custLabel);
     const lines = st.lines.filter(l => l.piece_type_id).map(l => ({ ...l, sizes: cleanSizes(l.sizes) }));
@@ -133,24 +161,66 @@ export function renderOrder(root, id) {
   const ed = can(secOf(o.kind), 'edit') && o.status !== 'cancelled';
   const c = orderCalc(o), [stl, stc] = orderStatus(o), t = c.tot;
   const cust = get('parties', o.customer_id);
-  root.append(pageHead({ title: partyName(o.customer_id), sub: `${orderNo(o)} · ${o.season || ''}`, img: cust?.logo, ic: o.kind === 'pro' ? 'brief' : 'school',
+  root.append(pageHead({ title: partyName(o.customer_id), sub: `${orderNo(o)} · ${o.season || ''}${o.due ? ' · التسليم ' + fdate(o.due) : ''}`, img: cust?.logo, ic: o.kind === 'pro' ? 'brief' : 'school',
     actions: ed ? [btn('تسجيل حركة', 'bolt', () => movePicker(o), 'primary')] : [],
     menu: [ed && ['تعديل الطلبية', 'edit', () => orderForm(o.kind, o)], ['طباعة الملخص', 'printer', () => docPreview(orderDoc(o))],
       cust && ['صفحة ' + (o.kind === 'pro' ? 'الجهة' : 'المدرسة'), 'building', () => go('party-' + cust.id)],
       can(secOf(o.kind), 'edit') && ['تكرار الطلبية لموسم جديد', 'repeat', () => duplicateOrder(o)],
       ed && ['خيارات أخرى (إغلاق، إلغاء، أرشفة)', 'dots', () => orderMore(o)]] }));
-  root.append(h('div', { class: 'hero col' },
-    h('div', { class: 'row-g', style: { justifyContent: 'space-between' } },
-      h('div', null, h('span', { class: 'hv num' }, fmt(t.delivered)), h('span', { class: 'hl', style: { marginInlineStart: '6px' } }, `مسلّم من ${fmt(t.ordered)}`)),
-      h('div', { class: 'row-g' }, isLate(o) ? chip(`متأخرة ${daysSince(o.due)} يوم`, 'bad') : null, chip(stl, stc))),
-    progress(t),
-    h('div', { class: 'row-g small', style: { justifyContent: 'space-between', color: 'var(--ink2)' } },
-      h('span', null, 'جاهز للتسليم: ', h('b', { class: 'num' }, fmt(t.ready))), o.due ? h('span', null, 'موعد التسليم: ', fdate(o.due)) : null)));
+  root.append(tracker(o, c, ed));
   root.append(segTabs([['pcs', 'القطع'], ['moves', 'الحركات', c.moves.length], ['mats', 'المواد']], otab.v, k => { otab.v = k; root.innerHTML = ''; renderOrder(root, id); }));
   if (otab.v === 'pcs') root.append(piecesView(o, c));
   if (otab.v === 'moves') root.append(movesView(o, c));
   if (otab.v === 'mats') root.append(matsView(o, c));
   if (o.notes && otab.v === 'pcs') root.append(h('div', { class: 'small muted', style: { margin: '14px 4px' } }, 'ملاحظات: ', o.notes));
+}
+// ===================== تتبع الطلبية =====================
+function stepsOf(o, c) {
+  const sew = sewId(), t = c.tot, S = c.stages || {};
+  const pct = (a, b) => (b > 0 ? Math.min(100, Math.round((a / b) * 100)) : 0);
+  const steps = [{ k: 'mat', l: 'المواد', p: c.hasMat || t.recvSew ? 100 : 0, sub: c.hasMat ? 'انبعتت' : 'لسا' }];
+  steps.push({ k: 'sew', l: 'الخياطة', p: pct(S[sew]?.recv || 0, S[sew]?.need || t.ordered), sub: `${fmt(S[sew]?.recv || 0)} من ${fmt(S[sew]?.need || t.ordered)}` });
+  for (const f of finishTypes()) if (S[f.id]) steps.push({ k: f.id, l: f.name, p: pct(S[f.id].recv, S[f.id].need), sub: `${fmt(S[f.id].recv)} من ${fmt(S[f.id].need)}` });
+  steps.push({ k: 'del', l: 'التسليم', p: pct(t.delivered, t.ordered), sub: `${fmt(t.delivered)} من ${fmt(t.ordered)}` });
+  return steps;
+}
+// الخطوة الجاية: شو لازم ينعمل هلأ على هاي الطلبية
+function nextSteps(o, c) {
+  const sew = sewId(), t = c.tot, out = [];
+  const waiting = {}, atFin = t.atFin || {};
+  for (const L of c.lines) L.stages.forEach((sid, i) => { if (i > 0) for (const p of Object.values(L.per)) waiting[sid] = (waiting[sid] || 0) + Math.max(0, p.atUs[i - 1]); });
+  if (!c.hasMat && !t.recvSew) out.push(['ابعت القماش والكلف لمشغل الخياطة', 'mat_out', sew, null]);
+  for (const [sid, n] of Object.entries(waiting)) if (n > 0) out.push([`ابعت ${fmt(n)} قطعة لل${wtName(sid)}`, 'send', sid, n]);
+  if (t.ready > 0) out.push([`سلّم ${fmt(t.ready)} قطعة جاهزة`, 'deliver', null, t.ready]);
+  if ((c.hasMat || t.recvSew) && t.atSew > 0) out.push([`استلم من الخياطة (باقي ${fmt(t.atSew)})`, 'recv', sew, null]);
+  for (const [sid, n] of Object.entries(atFin)) if (n > 0) out.push([`استلم من ال${wtName(sid)} (عندهم ${fmt(n)})`, 'recv', sid, null]);
+  return out;
+}
+function tracker(o, c, ed) {
+  const t = c.tot, [stl, stc] = orderStatus(o), late = isLate(o);
+  const steps = stepsOf(o, c);
+  const curIdx = steps.findIndex(x => x.p < 100);
+  const R = 15, C = 2 * Math.PI * R;
+  const stepEl = (x, i) => {
+    const done = x.p >= 100, cur = i === curIdx;
+    return h('div', { class: 'tk-s' + (done ? ' done' : cur ? ' cur' : '') },
+      h('div', { class: 'tk-c', html: done
+        ? `<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" fill="currentColor"/><path d="m11.5 18.5 4.5 4.5 8.5-9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+        : `<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="${R}" fill="#fff" stroke="#E6E2D9" stroke-width="3.5"/><circle cx="18" cy="18" r="${R}" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="${(C * x.p) / 100} ${C}" transform="rotate(-90 18 18)"/><text x="18" y="22" text-anchor="middle" font-size="10" font-weight="600" fill="#17202A">${x.p}%</text></svg>` }),
+      h('b', null, x.l), h('span', { class: 'num' }, x.sub));
+  };
+  const nx = o.status === 'cancelled' || isDone(o) ? [] : nextSteps(o, c);
+  const where = orderWhere(o, c);
+  return h('div', { class: 'card track' },
+    h('div', { class: 'tk-h' },
+      h('div', null, h('div', { class: 'small muted' }, 'وين الطلبية هلأ'), h('b', null, where ? where[0] : '—')),
+      h('div', { class: 'row-g' }, late ? chip(`متأخرة ${daysSince(o.due)} يوم`, 'bad') : null, chip(stl, stc))),
+    h('div', { class: 'tk-steps' }, steps.flatMap((x, i) => [i ? h('i', { class: 'tk-l' + (steps[i - 1].p >= 100 ? ' done' : '') }) : null, stepEl(x, i)])),
+    nx.length && ed ? h('div', { class: 'tk-next' },
+      h('div', { class: 'small muted' }, 'الخطوة الجاية'),
+      h('button', { class: 'btn primary block', onclick: () => moveForm(o, nx[0][1], nx[0][2], { prefill: nx[0][3] != null }) }, icon('bolt'), nx[0][0]),
+      nx.length > 1 ? h('div', { class: 'tk-more' }, nx.slice(1, 4).map(([l, k, sid, n]) => h('button', { class: 'link-btn', onclick: () => moveForm(o, k, sid, { prefill: n != null }) }, icon('chevL'), l))) : null) : null,
+    o.status !== 'cancelled' && isDone(o) ? h('div', { class: 'alert info', style: { marginTop: '12px' } }, icon('check'), 'الطلبية مكتملة') : null);
 }
 export function movePicker(o) {
   const sew = sewId();
@@ -159,7 +229,7 @@ export function movePicker(o) {
   menuSheet('تسجيل حركة', null, [
     ['الخياطة', [it('إرسال قماش وكلف لمشغل', 'mat_out', sew), it('استلام قطع من الخياطة', 'recv', sew)]],
     ...fins.map(f => ['ال' + f.name, [it('إرسال قطع لل' + f.name, 'send', f.id), it('استلام قطع من ال' + f.name, 'recv', f.id)]]),
-    ['التسليم', [it('تسليم لل' + (o.kind === 'pro' ? 'جهة' : 'مدرسة'), 'deliver', null)]],
+    ['التسليم', [it('تسليم لل' + (o.kind === 'pro' ? 'جهة' : 'مدرسة'), 'deliver', null), it('مرتجع أو تبديل مقاس من ' + (o.kind === 'pro' ? 'الجهة' : 'المدرسة'), 'creturn', null)]],
     ['غير ذلك', [it('إرجاع قطع معيبة لمشغل', 'rework', null), it('مرتجع مواد من مشغل', 'mat_back', null)]],
   ]);
 }
@@ -206,7 +276,7 @@ function movesView(o) {
   if (!ms.length) return h('div', { class: 'card' }, empty('layers', 'ما في حركات بعد', 'ابدأ بـ «تسجيل حركة» ← إرسال قماش لمشغل الخياطة'));
   return h('div', { class: 'card list' }, ms.map(m => {
     const K = MOVE_KIND[m.kind];
-    const stg = m.stage_id && !['mat_out', 'deliver'].includes(m.kind) && m.stage_id !== sewId() ? ' · ' + wtName(m.stage_id) : '';
+    const stg = m.stage_id && !['mat_out', 'deliver', 'creturn'].includes(m.kind) && m.stage_id !== sewId() ? ' · ' + wtName(m.stage_id) : '';
     return row({ onclick: () => moveDetail(m), dim: m.cancelled, av: avatar(K.icon, K.color),
       title: K.short + stg + (m.cancelled ? ' (ملغاة)' : ''), sub: [m.workshop_id ? wsName(m.workshop_id) : m.person, moveSummary(m)].filter(Boolean).join(' · '), end: h('span', { class: 'small muted' }, fdate(m.date)) });
   }));
@@ -248,58 +318,70 @@ function orderDoc(o) {
 }
 
 // ===================== نموذج الحركة =====================
-export function moveForm(o, kind, stageId) {
+export function moveForm(o, kind, stageId, opts = {}) {
   const sew = sewId();
   const K = MOVE_KIND[kind];
+  const toCust = kind === 'deliver' || kind === 'creturn';
   const st = { kind, stage_id: stageId ?? null, workshop_id: null, date: today(), person: '', notes: '', pieces: {}, mats: [] };
   const fins = finishTypes();
   const usedFins = () => fins.filter(f => (o.lines || []).some(l => (l.stages || []).includes(f.id)));
   if (kind === 'rework' && !st.stage_id) st.stage_id = sew;
   if (kind === 'mat_out') { st.stage_id = sew; st.mats = [{ item_id: null, source: 'stock', qty: 0, rolls: [] }]; }
   if (kind === 'mat_back') st.mats = [];
+  // المشغل الافتراضي: نفس المشغل اللي اشتغل على هاي المرحلة بهاي الطلبية
+  const guessWs = () => {
+    const ms = orderMoves(o.id).filter(m => !m.cancelled && m.workshop_id);
+    const hit = kind === 'recv' && st.stage_id === sew ? ms.find(m => m.kind === 'mat_out') : ms.find(m => m.stage_id === st.stage_id && (m.kind === 'send' || m.kind === 'recv'));
+    if (hit) return hit.workshop_id;
+    const list = active('workshops').filter(w => (w.types || []).includes(st.stage_id));
+    return list.length === 1 ? list[0].id : null;
+  };
+  if (!toCust && kind !== 'mat_back') st.workshop_id = guessWs();
   const body = h('div', { class: 'form' });
   const draw = () => {
     body.innerHTML = '';
     const cur = get('orders', o.id); o = cur;
     const c = orderCalc(cur);
     const stageChoices = kind === 'recv' || kind === 'rework' ? [{ id: sew, name: 'الخياطة' }, ...usedFins()] : kind === 'send' ? usedFins() : [];
-    if (stageChoices.length > 1) body.append(field('المرحلة', h('div', { class: 'pick' }, stageChoices.map(sc => h('button', { type: 'button', class: st.stage_id === sc.id ? 'on' : '', onclick() { st.stage_id = sc.id; st.workshop_id = null; st.pieces = {}; draw(); } }, sc.name)))));
-    if (kind !== 'deliver') {
+    if (stageChoices.length > 1) body.append(field('المرحلة', h('div', { class: 'pick' }, stageChoices.map(sc => h('button', { type: 'button', class: st.stage_id === sc.id ? 'on' : '', onclick() { st.stage_id = sc.id; st.workshop_id = guessWs(); st.pieces = {}; draw(); } }, sc.name)))));
+    if (!toCust) {
       const typeFilter = kind === 'mat_out' || kind === 'mat_back' ? null : st.stage_id;
-      body.append(field(kind === 'mat_out' ? 'المشغل اللي رح يستلم المواد' : 'المشغل', wsCombo(typeFilter, st.workshop_id, v => { st.workshop_id = v; }), { req: kind !== 'mat_back' }));
+      body.append(field('المشغل', wsCombo(typeFilter, st.workshop_id, v => { st.workshop_id = v; })));
     }
-    body.append(h('div', { class: 'two' },
-      field('التاريخ', input({ type: 'date', value: st.date, onchange(e) { st.date = e.target.value; } })),
-      field(kind === 'deliver' ? 'اسم المستلم من ' + (cur.kind === 'pro' ? 'الجهة' : 'المدرسة') : kind === 'recv' || kind === 'mat_back' ? 'اسم المسلّم' : 'اسم المستلم', input({ value: st.person, oninput(e) { st.person = e.target.value; } }))));
     if (kind === 'mat_out') body.append(field('القماش والكلف', matLines({ lines: st.mats, mode: 'out', external: true })));
     else if (kind === 'mat_back') {
       const sent = [...new Set(orderMoves(cur.id).filter(m => !m.cancelled && m.kind === 'mat_out').flatMap(m => (m.lines || []).filter(l => l.source !== 'external').map(l => l.item_id)))];
       if (!sent.length) body.append(h('div', { class: 'alert warn' }, icon('alert'), 'ما انبعت مواد من المخزون لهاي الطلبية.'));
       else body.append(field('المواد الراجعة', matLines({ lines: st.mats, mode: 'back', allowedItems: sent })));
     } else {
-      // القطع
-      const relevant = c.lines.filter(L => kind === 'deliver' || st.stage_id === sew ? true : L.stages.includes(st.stage_id));
-      if (kind === 'send' && !st.stage_id) body.append(h('div', { class: 'alert warn' }, icon('alert'), 'ما في قطع بهاي الطلبية محتاجة تشطيب. حدد مراحل التشطيب من تعديل الطلبية.'));
+      const relevant = c.lines.filter(L => toCust || st.stage_id === sew ? true : L.stages.includes(st.stage_id));
+      if (kind === 'send' && !st.stage_id) body.append(h('div', { class: 'alert warn' }, icon('alert'), 'ما في قطع محتاجة تطريز أو طباعة. حددها من تعديل الطلبية.'));
       else if (!relevant.length) body.append(h('div', { class: 'alert warn' }, icon('alert'), 'ما في قطع بهاي المرحلة.'));
-      const lbl = { recv: 'المتبقي عند المشغل', send: 'المتاح عندنا', deliver: 'الجاهز', rework: 'المتاح' }[kind];
-      body.append(h('div', { class: 'small muted' }, `الرقم الأخضر تحت كل مقاس = ${lbl}`));
+      if (kind === 'creturn') body.append(h('div', { class: 'alert info' }, icon('info'), 'سجّل القطع اللي رجعت. للتبديل: سجّل المرتجع هون، وبعدها سلّم المقاس الجديد من «تسليم».'));
+      const lbl = { recv: 'باقي عند المشغل', send: 'جاهز للإرسال', deliver: 'جاهز للتسليم', rework: 'متاح', creturn: 'مسلّم' }[kind];
+      if (opts.prefill && !st._pre) { st._pre = true; relevant.forEach(L => { const av = availFor(L, kind, toCust ? null : st.stage_id); if (sumObj(av) > 0) st.pieces[L.line.id] = { ...av }; }); }
       relevant.forEach(L => {
-        const av = availFor(L, kind, kind === 'deliver' ? null : st.stage_id);
+        const av = availFor(L, kind, toCust ? null : st.stage_id);
         const tot = sumObj(av);
         body.append(h('div', { class: 'lbox' },
-          h('div', { class: 'lbox-h' }, colorDot(L.line.color_id), h('b', null, lineLabel(L.line)), h('span', { class: 'small muted' }, `${lbl}: ${fmt(tot)}`),
-            tot > 0 ? h('button', { type: 'button', class: 'btn ghost sm', onclick() { st.pieces[L.line.id] = { ...av }; draw(); } }, 'الكل') : null),
+          h('div', { class: 'lbox-h' }, colorDot(L.line.color_id), h('b', null, lineLabel(L.line)),
+            tot > 0 ? h('button', { type: 'button', class: 'btn soft sm', onclick() { st.pieces[L.line.id] = { ...av }; draw(); } }, `الكل (${fmt(tot)})`) : h('span', { class: 'small muted' }, `${lbl}: 0`)),
           sizeGrid({ sizes: moveSizes(L), value: st.pieces[L.line.id] || {}, avail: av, onChange: v => (st.pieces[L.line.id] = v) })));
       });
-      if (kind === 'recv') body.append(h('button', { type: 'button', class: 'btn ghost', onclick: guard(async () => { await addUnexpected(cur); draw(); }) }, icon('plus'), 'استلام قطعة مش بالطلبية'));
+      if (relevant.length) body.append(h('div', { class: 'small muted' }, `الرقم الأخضر = ${lbl}`));
+      if (kind === 'recv') body.append(h('button', { type: 'button', class: 'link-btn', onclick: guard(async () => { await addUnexpected(cur); draw(); }) }, icon('plus'), 'استلمت قطعة مش بالطلبية؟'));
     }
-    body.append(field('ملاحظات', h('textarea', { class: 'inp', value: st.notes, oninput(e) { st.notes = e.target.value; } })));
+    body.append(more('التاريخ والاسم والملاحظات',
+      h('div', { class: 'two' },
+        field('التاريخ', input({ type: 'date', value: st.date, onchange(e) { st.date = e.target.value; } })),
+        field(toCust ? 'اسم المستلم' : kind === 'recv' || kind === 'mat_back' ? 'اسم المسلّم' : 'اسم المستلم', input({ value: st.person, oninput(e) { st.person = e.target.value; } }))),
+      field('ملاحظات', h('textarea', { class: 'inp', value: st.notes, oninput(e) { st.notes = e.target.value; } }))));
   };
   draw();
   const title = K.label + (st.stage_id && ['send', 'recv'].includes(kind) && st.stage_id !== sew ? ' (' + wtName(st.stage_id) + ')' : '');
   return formSheet(title, body, async () => {
     const cur = get('orders', o.id);
-    if (kind !== 'deliver' && kind !== 'mat_back' && !st.workshop_id) throw new Error('اختار المشغل');
+    if (!toCust && kind !== 'mat_back' && !st.workshop_id) throw new Error('اختار المشغل');
     let lines;
     if (kind === 'mat_out' || kind === 'mat_back') {
       lines = st.mats.filter(l => l.item_id).map(l => ({ item_id: l.item_id, source: l.source || 'stock', supplier: l.supplier || null, qty: round(+l.qty || 0), rolls: (l.rolls || []).filter(r => +r.qty).map(r => ({ roll_id: r.roll_id, qty: +r.qty })) }));
@@ -313,7 +395,7 @@ export function moveForm(o, kind, stageId) {
       const over = [];
       for (const l of lines) {
         const L = c.lines.find(x => x.line.id === l.line_id); if (!L) continue;
-        const av = availFor(L, kind, kind === 'deliver' ? null : st.stage_id);
+        const av = availFor(L, kind, toCust ? null : st.stage_id);
         for (const [s, q] of Object.entries(l.sizes)) if (q > (av[s] || 0)) over.push(`${lineLabel(L.line)} مقاس ${s === '-' ? '' : s}: ${fmt(q)} والمتاح ${fmt(av[s] || 0)}`);
       }
       if (over.length) {
@@ -321,7 +403,7 @@ export function moveForm(o, kind, stageId) {
         else throw new Error('الكمية أكبر من المتاح: ' + over[0]);
       }
     }
-    const mv = await insert('order_moves', { no: nextNo('order_moves'), order_id: cur.id, kind, stage_id: kind === 'deliver' ? null : st.stage_id, workshop_id: st.workshop_id, date: st.date, person: st.person, notes: st.notes, cancelled: false, lines });
+    const mv = await insert('order_moves', { no: nextNo('order_moves'), order_id: cur.id, kind, stage_id: toCust ? null : st.stage_id, workshop_id: toCust ? null : st.workshop_id, date: st.date, person: st.person, notes: st.notes, cancelled: false, lines });
     if (kind === 'mat_out') await stockOut(lines, { kind: 'to_workshop', ref_table: 'order_moves', ref_id: mv.id, date: st.date });
     if (kind === 'mat_back') await stockBack(lines, { kind: 'return', ref_table: 'order_moves', ref_id: mv.id, date: st.date, note: 'بواقي من ' + wsName(st.workshop_id) });
     toast('تم التسجيل');
@@ -361,6 +443,7 @@ export function moveDetail(m) {
       m.notes ? h('div', { class: 'small' }, 'ملاحظات: ', m.notes) : null),
     actions: [
       ed && !m.cancelled ? h('button', { class: 'btn danger', onclick: guard(async () => {
+        if (!['mat_out', 'mat_back'].includes(m.kind) && o && cancelBreaks(o, m.id)) { toast('في حركات بعدها معتمدة عليها (مثلاً انبعتت أو تسلّمت). الغِ الأحدث أولاً.', 'warn'); return; }
         if (!(await ask('إلغاء الحركة؟' + (['mat_out', 'mat_back'].includes(m.kind) ? ' الكميات بترجع للمخزون كما كانت.' : ''), { danger: true, ok: 'إلغاء الحركة' }))) return;
         await update('order_moves', m.id, { cancelled: true });
         if (['mat_out', 'mat_back'].includes(m.kind)) await reverseStock(m.id);
@@ -370,7 +453,7 @@ export function moveDetail(m) {
     ],
   });
 }
-const DOC_TITLE = { mat_out: 'سند إرسال مواد', mat_back: 'سند مرتجع مواد', recv: 'سند استلام قطع', send: 'سند إرسال قطع', rework: 'سند إرجاع لإعادة العمل', deliver: 'سند تسليم' };
+const DOC_TITLE = { mat_out: 'سند إرسال مواد', mat_back: 'سند مرتجع مواد', recv: 'سند استلام قطع', send: 'سند إرسال قطع', rework: 'سند إرجاع لإعادة العمل', deliver: 'سند تسليم', creturn: 'سند مرتجع من الزبون' };
 function moveDoc(m) {
   const o = get('orders', m.order_id) || {};
   const K = ORDER_KIND[o.kind] || ORDER_KIND.school;
@@ -384,7 +467,7 @@ function moveDoc(m) {
   const rows = (m.lines || []).map((l, i) => { const line = (o.lines || []).find(x => x.id === l.line_id) || {}; return [i + 1, lineLabel(line), sizesText(l.sizes), fmt(sumObj(l.sizes))]; });
   const total = (m.lines || []).reduce((a, l) => a + sumObj(l.sizes), 0);
   const spec = { ...base, meta, head: ['#', 'القطعة', 'المقاسات', 'العدد'], numCols: [0, 3], rows, foot: ['', 'المجموع', '', fmt(total)] };
-  if (m.kind === 'deliver') { spec.partyLabel = K.custLabel; spec.party = partyName(o.customer_id); spec.meta = [['الطلبية', orderNo(o)], ...(m.person ? [['المستلم', m.person]] : [])]; }
+  if (m.kind === 'deliver' || m.kind === 'creturn') { spec.partyLabel = K.custLabel; spec.party = partyName(o.customer_id); spec.meta = [['الطلبية', orderNo(o)], ...(m.person ? [['المستلم', m.person]] : [])]; }
   else { spec.partyLabel = 'المشغل'; spec.party = wsName(m.workshop_id); }
   if (m.kind === 'send') {
     const designs = (m.lines || []).map(l => (o.lines || []).find(x => x.id === l.line_id)).filter(x => x && (x.design || x.image));
@@ -426,8 +509,7 @@ export function quoteForm(q = {}) {
     const K = ORDER_KIND[st.kind];
     body.append(
       field('القسم', h('div', { class: 'pick' }, [['school', 'مدرسي'], ['pro', 'مهني']].map(([v, l]) => h('button', { type: 'button', class: st.kind === v ? 'on' : '', onclick() { if (st.kind !== v) { st.kind = v; st.customer_id = null; draw(); } } }, l)))),
-      field(K.custLabel, partyCombo(K.cust, st.customer_id, v => (st.customer_id = v)), { req: true }),
-      h('div', { class: 'two' }, field('التاريخ', input({ type: 'date', value: st.date, onchange(e) { st.date = e.target.value; } })), field('مدة صلاحية العرض (يوم)', numInput({ value: st.valid_days, oninput(e) { st.valid_days = +e.target.value || 0; } }))));
+      field(K.custLabel, partyCombo(K.cust, st.customer_id, v => (st.customer_id = v))));
     const lb = h('div', { class: 'stack' });
     st.lines.forEach((l, i) => {
       const pt = get('piece_types', l.piece_type_id);
@@ -445,9 +527,11 @@ export function quoteForm(q = {}) {
         h('div', { class: 'small' }, 'المجموع: ', lt)));
     });
     lb.append(h('button', { type: 'button', class: 'btn soft block', onclick() { st.lines.push({ piece_type_id: null, config: null, color_id: null, sizes_text: '', qty: '', price: '' }); draw(); } }, icon('plus'), 'إضافة بند'));
-    body.append(field('البنود', lb), h('div', { class: 'card pad', style: { boxShadow: 'none' } }, 'المجموع الكلي: ', totEl),
-      field('الشروط', h('textarea', { class: 'inp', value: st.terms, oninput(e) { st.terms = e.target.value; } })),
-      field('ملاحظات', h('textarea', { class: 'inp', value: st.notes, oninput(e) { st.notes = e.target.value; } })));
+    body.append(field('البنود', lb), h('div', { class: 'hero', style: { margin: 0, padding: '14px 16px' } }, h('span', { class: 'hl' }, 'المجموع الكلي'), h('b', { class: 'num', style: { fontSize: '20px' } }, totEl)),
+      more('التاريخ والصلاحية والشروط',
+        h('div', { class: 'two' }, field('التاريخ', input({ type: 'date', value: st.date, onchange(e) { st.date = e.target.value; } })), field('صالح لمدة (يوم)', numInput({ value: st.valid_days, oninput(e) { st.valid_days = +e.target.value || 0; } }))),
+        field('الشروط', h('textarea', { class: 'inp', value: st.terms, oninput(e) { st.terms = e.target.value; } })),
+        field('ملاحظات', h('textarea', { class: 'inp', value: st.notes, oninput(e) { st.notes = e.target.value; } }))));
     updTot();
   };
   draw();

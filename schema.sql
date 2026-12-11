@@ -270,3 +270,53 @@ for each row execute function public.auto_confirm_user();
 
 -- ---------- سعر افتراضي لنوع القطعة (لعروض الأسعار) ----------
 alter table public.piece_types add column if not exists price numeric;
+
+-- ---------- ترقيم من السيرفر (ما في تكرار أرقام بين الموظفين) ----------
+create sequence if not exists public.seq_sales;
+create sequence if not exists public.seq_orders_school;
+create sequence if not exists public.seq_orders_pro;
+create sequence if not exists public.seq_order_moves;
+create sequence if not exists public.seq_quotes;
+create sequence if not exists public.seq_rolls;
+create or replace function public.assign_no() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare seq text; cur bigint;
+begin
+  if TG_TABLE_NAME = 'rolls' then
+    if new.code is null then new.code := nextval('public.seq_rolls');
+    else select last_value into cur from public.seq_rolls; if new.code > cur then perform setval('public.seq_rolls', new.code); end if; end if;
+    return new;
+  end if;
+  if TG_TABLE_NAME = 'orders' then
+    if new.kind = 'pro' then seq := 'public.seq_orders_pro'; else seq := 'public.seq_orders_school'; end if;
+  else
+    seq := 'public.seq_' || TG_TABLE_NAME;
+  end if;
+  if new.no is null then new.no := nextval(seq);
+  else execute format('select last_value from %s', seq) into cur; if new.no > cur then perform setval(seq, new.no); end if; end if;
+  return new;
+end $$;
+revoke execute on function public.assign_no() from public, anon, authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+drop trigger if exists assign_no on public.sales;
+create trigger assign_no before insert on public.sales for each row execute function public.assign_no();
+drop trigger if exists assign_no on public.orders;
+create trigger assign_no before insert on public.orders for each row execute function public.assign_no();
+drop trigger if exists assign_no on public.order_moves;
+create trigger assign_no before insert on public.order_moves for each row execute function public.assign_no();
+drop trigger if exists assign_no on public.quotes;
+create trigger assign_no before insert on public.quotes for each row execute function public.assign_no();
+drop trigger if exists assign_no on public.rolls;
+create trigger assign_no before insert on public.rolls for each row execute function public.assign_no();
+
+-- ---------- تحديث لحظي بين الموظفين ----------
+do $$
+declare t text;
+begin
+  foreach t in array array['settings','profiles','parties','workshop_types','workshops','colors','size_groups','units','items','rolls',
+                           'stock_moves','piece_types','sales','orders','order_moves','quotes'] loop
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;

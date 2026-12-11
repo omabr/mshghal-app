@@ -13,6 +13,7 @@ export const MOVE_KIND = {
   send: { label: 'إرسال قطع للتشطيب', short: 'إرسال للتشطيب', icon: 'send', color: 'var(--c-wsh)' },
   rework: { label: 'إرجاع قطع معيبة لإعادة العمل', short: 'إعادة عمل', icon: 'wrench', color: 'var(--bad)' },
   deliver: { label: 'تسليم للزبون', short: 'تسليم', icon: 'truck', color: 'var(--ok)' },
+  creturn: { label: 'مرتجع من الزبون (تبديل مقاس)', short: 'مرتجع من الزبون', icon: 'undo', color: 'var(--warn)' },
 };
 export const SALE_STATUS = { draft: ['مسودة', ''], confirmed: ['مؤكدة', 'acc'], delivered: ['مسلّمة', 'ok'], cancelled: ['ملغاة', 'bad'] };
 export const QUOTE_STATUS = { draft: ['مسودة', ''], sent: ['مرسل', 'info'], accepted: ['مقبول', 'ok'], rejected: ['مرفوض', 'bad'], expired: ['منتهي', 'warn'] };
@@ -96,15 +97,15 @@ export function orderMoves(orderId) {
 }
 
 const calcCache = new Map();
-export function orderCalc(order) {
+export function orderCalc(order, excludeId) {
   const ck = calcCache.get(order.id);
-  if (ck && ck.v === S.ver && ck.o === order) return ck.r;
+  if (!excludeId && ck && ck.v === S.ver && ck.o === order) return ck.r;
   const sew = sewId();
-  const moves = orderMoves(order.id).filter(m => !m.cancelled);
+  const moves = orderMoves(order.id).filter(m => !m.cancelled && m.id !== excludeId);
   const agg = {};
   for (const m of moves) {
-    if (!['recv', 'send', 'rework', 'deliver'].includes(m.kind)) continue;
-    const st = m.kind === 'deliver' ? '_' : (m.stage_id || sew);
+    if (!['recv', 'send', 'rework', 'deliver', 'creturn'].includes(m.kind)) continue;
+    const st = m.kind === 'deliver' || m.kind === 'creturn' ? '_' : (m.stage_id || sew);
     for (const ln of m.lines || []) for (const [s, q] of Object.entries(ln.sizes || {})) {
       const a = (((agg[m.kind] ||= {})[st] ||= {})[ln.line_id] ||= {});
       a[s] = (a[s] || 0) + (+q || 0);
@@ -112,11 +113,12 @@ export function orderCalc(order) {
   }
   const g = (k, st, l, s) => agg[k]?.[st]?.[l]?.[s] || 0;
   const T = { ordered: 0, atSew: 0, atUs: 0, atFin: {}, ready: 0, delivered: 0, rework: 0, recvSew: 0 };
+  const ST = {};
   const lines = (order.lines || []).map(line => {
     const stages = [sew, ...(line.stages || []).filter(x => x !== sew)];
     const n = stages.length;
     const sizeSet = new Set(Object.keys(line.sizes || {}));
-    for (const k of ['recv', 'send', 'rework', 'deliver']) for (const st of Object.keys(agg[k] || {})) for (const s of Object.keys(agg[k][st][line.id] || {})) sizeSet.add(s);
+    for (const k of ['recv', 'send', 'rework', 'deliver', 'creturn']) for (const st of Object.keys(agg[k] || {})) for (const s of Object.keys(agg[k][st][line.id] || {})) sizeSet.add(s);
     const per = {};
     const L = { ordered: 0, atSew: 0, atUs: 0, atFin: {}, ready: 0, delivered: 0, rework: 0, recvSew: 0 };
     for (const s of sizeSet) {
@@ -124,7 +126,7 @@ export function orderCalc(order) {
       const recv = stages.map(st => g('recv', st, line.id, s));
       const send = stages.map((st, i) => (i ? g('send', st, line.id, s) : 0));
       const rw = stages.map(st => g('rework', st, line.id, s));
-      const del = g('deliver', '_', line.id, s);
+      const del = g('deliver', '_', line.id, s) - g('creturn', '_', line.id, s);
       const atWs = stages.map((st, i) => (i ? send[i] : ordered) + rw[i] - recv[i]);
       const atUs = stages.map((st, i) => (i < n - 1 ? recv[i] - rw[i] - send[i + 1] : 0));
       const ready = recv[n - 1] - rw[n - 1] - del;
@@ -135,12 +137,13 @@ export function orderCalc(order) {
       for (const [k, v] of Object.entries(fin)) L.atFin[k] = (L.atFin[k] || 0) + v;
       L.ready += Math.max(0, ready); L.delivered += del; L.rework += rw.reduce((a, b) => a + b, 0); L.recvSew += recv[0];
     }
+    for (const [s, p] of Object.entries(per)) stages.forEach((sid, i) => { const x = (ST[sid] ||= { need: 0, recv: 0 }); x.need += p.ordered; x.recv += p.recv[i]; });
     for (const k of ['ordered', 'atSew', 'atUs', 'ready', 'delivered', 'rework', 'recvSew']) T[k] += L[k];
     for (const [k, v] of Object.entries(L.atFin)) T.atFin[k] = (T.atFin[k] || 0) + v;
     return { line, stages, per, tot: L };
   });
-  const r = { lines, tot: T, moves, hasMat: moves.some(m => m.kind === 'mat_out'), hasAny: moves.length > 0 };
-  calcCache.set(order.id, { v: S.ver, o: order, r });
+  const r = { lines, tot: T, stages: ST, moves, hasMat: moves.some(m => m.kind === 'mat_out'), hasAny: moves.length > 0 };
+  if (!excludeId) calcCache.set(order.id, { v: S.ver, o: order, r });
   return r;
 }
 // المتاح لكل مقاس حسب نوع الحركة والمرحلة
@@ -150,12 +153,21 @@ export function availFor(calcLine, kind, stageId) {
     const i = p.stages.indexOf(stageId);
     let v = 0;
     if (kind === 'deliver') v = p.ready;
+    else if (kind === 'creturn') v = p.del;
     else if (kind === 'send') v = i > 0 ? p.atUs[i - 1] : 0;
     else if (kind === 'recv') v = i >= 0 ? p.atWs[i] : 0;
     else if (kind === 'rework') v = i < 0 ? 0 : i === p.stages.length - 1 ? p.ready : p.atUs[i];
     out[s] = Math.max(0, round(v));
   }
   return out;
+}
+// هل إلغاء هاي الحركة بيخرب حركات بعدها؟ (مثلاً إلغاء استلام وانبعتت القطع للتطريز)
+export function cancelBreaks(order, moveId) {
+  const c = orderCalc(order, moveId);
+  for (const L of c.lines) for (const p of Object.values(L.per)) {
+    if (p.ready < 0 || p.del < 0 || p.atUs.some(v => v < 0) || p.atWs.some((v, i) => i > 0 && v < 0)) return true;
+  }
+  return false;
 }
 export function orderStatus(order) {
   if (order.status === 'cancelled') return ['ملغاة', 'bad'];

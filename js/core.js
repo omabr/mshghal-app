@@ -52,6 +52,7 @@ export const ICONS = {
   dots:'<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
   upload:'<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
   download:'<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
+  pin:'<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   bell:'<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
   bolt:'<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>',
   repeat:'<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>',
@@ -224,6 +225,10 @@ export function seg(options, value, onchange) {
   const draw = () => { el.innerHTML = ''; options.forEach(o => el.append(h('button', { type: 'button', class: o.v === value ? 'on' : '', onclick() { value = o.v; draw(); onchange(o.v); } }, o.l))); };
   draw(); return el;
 }
+// تفاصيل إضافية مطوية (لتخفيف النماذج)
+export function more(label, ...content) {
+  return h('details', { class: 'more' }, h('summary', null, h('span', null, label), icon('chevL', 'mc')), h('div', { class: 'more-b' }, content));
+}
 export function empty(ic, title, text, action) {
   return h('div', { class: 'empty' }, h('div', { class: 'ei' }, icon(ic)), h('b', null, title), text ? h('div', null, text) : null, action ? h('div', { style: { marginTop: '14px' } }, action) : null);
 }
@@ -322,7 +327,7 @@ export function loadScript(src) {
 }
 
 // تصغير صورة إلى data URL (للشعارات والتصاميم)
-export function imageToDataURL(file, max = 360) {
+export function imageToDataURL(file, max = 240) {
   return new Promise((res, rej) => {
     const r = new FileReader();
     r.onload = () => {
@@ -331,7 +336,8 @@ export function imageToDataURL(file, max = 360) {
         const k = Math.min(1, max / Math.max(img.width, img.height));
         const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        res(c.toDataURL('image/png'));
+        const webp = c.toDataURL('image/webp', 0.82);
+        res(webp.startsWith('data:image/webp') ? webp : c.toDataURL('image/jpeg', 0.85));
       };
       img.onerror = rej; img.src = r.result;
     };

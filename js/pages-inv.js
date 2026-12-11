@@ -1,5 +1,5 @@
 // المخزون (قماش + كلف + أثواب) والمبيعات للتجار
-import { h, icon, sheet, field, input, numInput, select, toast, ask, askText, empty, chip, fmt, round, today, fdate, match, sumObj } from './core.js';
+import { h, icon, sheet, field, input, numInput, select, toast, ask, askText, more, empty, chip, fmt, round, today, fdate, match, sumObj } from './core.js';
 import { S, all, active, get, insert, insertMany, update, nextNo } from './db.js';
 import { itemLabel, itemQty, itemRolls, rollQty, rollState, isLow, autoAlloc, nextRollCode, partyName, STOCK_KIND, SALE_STATUS, colorName } from './logic.js';
 import { pageHead, btn, guard, can, go, docPreview, table, menuSheet, segTabs, searchBox, row, avatar } from './ui.js';
@@ -253,16 +253,16 @@ export function purchaseForm(itemId) {
       n.addEventListener('input', () => { const k = Math.max(1, Math.min(200, Math.floor(+n.value || 1))); st.n = k; st.qtys = Array.from({ length: k }, (_, i) => st.qtys[i] ?? ''); drawGrid(); });
       drawGrid();
       detail.append(h('div', { class: 'form' },
-        h('div', { class: 'row-g' }, field('عدد الأثواب', n), h('div', { class: 'sp' }, field(' ', h('div', { class: 'row-g' }, same, h('button', { type: 'button', class: 'btn soft', onclick() { if (+same.value > 0) { st.qtys = st.qtys.map(() => same.value); drawGrid(); } } }, 'عبّي الكل'))))),
+        h('div', { class: 'row-g', style: { alignItems: 'flex-end' } }, field('كم ثوب؟', n), h('div', { class: 'sp row-g' }, h('div', { class: 'sp' }, same), h('button', { type: 'button', class: 'btn soft', onclick() { if (+same.value > 0) { st.qtys = st.qtys.map(() => same.value); drawGrid(); } } }, 'عبّي الكل'))),
         field(`${it.unit === 'يرد' ? 'طول' : 'وزن'} كل ثوب (${it.unit})`, grid), h('div', { class: 'small' }, 'المجموع: ', tot)));
     } else {
       const q = numInput({ value: st.qty, oninput() { st.qty = q.value; } });
       detail.append(field(`الكمية (${it.unit || ''})`, q, { req: true }));
     }
   };
-  box.append(field('الصنف', itemCombo(st.item_id, v => { st.item_id = v; drawDetail(); }), { req: true }),
-    h('div', { class: 'two' }, field('المورد', partyCombo('supplier', null, v => (st.supplier_id = v))), field('التاريخ', dt)),
-    detail, field('ملاحظات', notes));
+  box.append(field('الصنف', itemCombo(st.item_id, v => { st.item_id = v; drawDetail(); })),
+    detail,
+    more('المورد والتاريخ', field('المورد', partyCombo('supplier', null, v => (st.supplier_id = v))), field('التاريخ', dt), field('ملاحظات', notes)));
   drawDetail();
   return formSheet('وارد / شراء للمخزون', box, async () => {
     const it = get('items', st.item_id); if (!it) throw new Error('اختار الصنف');
@@ -343,9 +343,9 @@ export function saleForm(s = {}) {
   const dt = input({ type: 'date', value: st.date, onchange() { st.date = dt.value; } });
   const notes = h('textarea', { class: 'inp', value: st.notes, oninput() { st.notes = notes.value; } });
   const body = h('div', { class: 'form' },
-    h('div', { class: 'two' }, field('التاجر', partyCombo('trader', st.trader_id, v => (st.trader_id = v)), { req: true }), field('التاريخ', dt)),
+    field('التاجر', partyCombo('trader', st.trader_id, v => (st.trader_id = v))),
     field('الأصناف', matLines({ lines: st.lines, mode: 'out' })),
-    field('ملاحظات', notes));
+    more('التاريخ والملاحظات', field('التاريخ', dt), field('ملاحظات', notes)));
   return new Promise(res => {
     let done = false;
     const save = confirmNow => guard(async () => {

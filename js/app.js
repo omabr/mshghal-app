@@ -1,6 +1,6 @@
 // تشغيل التطبيق: الدخول، الهيكل، التنقل
 import { h, icon, toast, field, input, $ } from './core.js';
-import { S, connect, loadAll, loadProfile, signIn, signUp, signOut, settings, get } from './db.js';
+import { S, connect, loadAll, loadProfile, signIn, signUp, signOut, settings, get, subscribe } from './db.js';
 import { SECTIONS, can, framed, menuSheet, brandEl } from './ui.js';
 import { renderInventory, renderItem, renderSales, renderSale } from './pages-inv.js';
 import { renderOrders, renderOrder, renderQuotes, renderQuote } from './pages-orders.js';
@@ -158,13 +158,19 @@ async function afterLogin() {
 }
 async function start() {
   await loadAll();
+  subscribe();
   S.onData = scheduleRender;
   buildShell();
   render(true);
 }
 
 window.addEventListener('hashchange', () => render(true));
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.mode === 'cloud' && view) loadAll().then(scheduleRender).catch(() => {}); });
+// لما يرجع المستخدم للتطبيق بعد غياب طويل، بنحدّث كل البيانات (التحديث اللحظي بيغطي الباقي)
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+  if (S.mode === 'cloud' && view && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) loadAll().then(scheduleRender).catch(() => {});
+});
 
 (async function boot() {
   try {

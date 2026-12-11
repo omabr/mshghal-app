@@ -1,5 +1,5 @@
 // نماذج البيانات الأساسية + حقول البحث الذكي الجاهزة (مع إضافة سريعة)
-import { h, icon, sheet, field, input, numInput, select, combo, toast, imageToDataURL, chip } from './core.js';
+import { h, icon, sheet, field, input, numInput, select, combo, toast, imageToDataURL, chip, more } from './core.js';
 import { S, all, active, get, insert, update } from './db.js';
 import { KIND_LABEL, itemLabel, itemOptions, colorName, sewId } from './logic.js';
 import { guard } from './ui.js';
@@ -41,14 +41,15 @@ export function partyForm(kind, p = {}) {
   const prev = h('div', { class: 'av', style: { width: '56px', height: '56px' } });
   const drawLogo = () => { prev.innerHTML = ''; prev.append(logo ? h('img', { src: logo, alt: '' }) : icon('building')); };
   drawLogo();
-  const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: guard(async e => { const fl = e.target.files[0]; if (fl) { logo = await imageToDataURL(fl, 300); drawLogo(); } }) });
+  const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: guard(async e => { const fl = e.target.files[0]; if (fl) { logo = await imageToDataURL(fl, 200); drawLogo(); } }) });
   const withLogo = kind === 'school' || kind === 'org';
   const body = h('div', { class: 'form' },
-    field('الاسم', f.name, { req: true }),
-    h('div', { class: 'two' }, field('الهاتف', f.phone), field('الشخص المسؤول', f.contact)),
-    field('العنوان', f.address),
-    withLogo ? field('الشعار (يظهر في سندات التطريز والطباعة)', h('div', { class: 'row-g' }, prev, h('button', { class: 'btn ghost sm', type: 'button', onclick: () => file.click() }, icon('upload'), 'رفع صورة'), logo ? h('button', { class: 'btn ghost sm', type: 'button', onclick() { logo = null; drawLogo(); } }, 'إزالة') : null, file)) : null,
-    field('ملاحظات', f.notes));
+    field('الاسم', f.name),
+    field('الهاتف', f.phone),
+    more('تفاصيل إضافية',
+      h('div', { class: 'two' }, field('الشخص المسؤول', f.contact), field('العنوان', f.address)),
+      withLogo ? field('الشعار', h('div', { class: 'row-g' }, prev, h('button', { class: 'btn ghost sm', type: 'button', onclick: () => file.click() }, icon('upload'), 'رفع صورة'), logo ? h('button', { class: 'btn ghost sm', type: 'button', onclick() { logo = null; drawLogo(); } }, 'إزالة') : null, file)) : null,
+      field('ملاحظات', f.notes)));
   return formSheet((p.id ? 'تعديل ' : 'إضافة ') + KIND_LABEL[kind], body, async () => {
     need(f.name.value, 'اكتب الاسم');
     const row = { kind, name: f.name.value.trim(), phone: f.phone.value.trim(), contact: f.contact.value.trim(), address: f.address.value.trim(), notes: f.notes.value.trim(), logo };
@@ -78,7 +79,7 @@ export function itemForm(it = {}, preset = {}) {
     unitBox.innerHTML = '';
     if (st.cat === 'fabric') {
       if (!['كيلو', 'يرد'].includes(unit)) unit = 'كيلو';
-      unitBox.append(field('وحدة القياس للثوب', select([{ v: 'كيلو', l: 'بالوزن (كيلو)' }, { v: 'يرد', l: 'بالطول (يرد)' }], unit, v => (unit = v)), { hint: 'كل ثوب بنسجل وزنه أو طوله، والبيع بنفس الوحدة' }));
+      unitBox.append(field('الثوب بينقاس', select([{ v: 'كيلو', l: 'بالوزن (كيلو)' }, { v: 'يرد', l: 'بالطول (يرد)' }], unit, v => (unit = v))));
     } else {
       unitBox.append(field('الوحدة', select(active('units').map(u => ({ v: u.name, l: u.name })), unit, v => (unit = v))));
     }
@@ -88,12 +89,11 @@ export function itemForm(it = {}, preset = {}) {
   const drawCat = () => { catSeg.innerHTML = ''; [['fabric', 'قماش'], ['acc', 'كلف']].forEach(([v, l]) => catSeg.append(h('button', { type: 'button', class: st.cat === v ? 'on' : '', onclick() { st.cat = v; unit = v === 'fabric' ? 'كيلو' : 'حبة'; drawCat(); drawUnit(); } }, l))); };
   drawCat();
   const body = h('div', { class: 'form' },
-    it.id ? null : field('الفئة', catSeg),
-    field('الاسم', name, { req: true }),
+    it.id ? null : catSeg,
+    field('الاسم', name),
     h('div', { class: 'two' }, field('اللون', colorCombo(st.color_id, v => (st.color_id = v))), field('المقاس / الوصف', variant)),
     unitBox,
-    field('الحد الأدنى للتنبيه', min, { hint: 'لما توصل الكمية لهالرقم أو أقل، بنبهك' }),
-    field('ملاحظات', notes));
+    more('تنبيه وملاحظات', field('نبهني لما توصل الكمية لـ', min), field('ملاحظات', notes)));
   return formSheet(it.id ? 'تعديل صنف' : 'صنف جديد', body, async () => {
     need(name.value, 'اكتب اسم الصنف');
     const row = { cat: st.cat, name: name.value.trim(), color_id: st.color_id, unit, variant: variant.value.trim(), min_qty: +min.value || 0, notes: notes.value.trim() };
@@ -129,11 +129,12 @@ export function pieceTypeForm(pt = {}, preset = {}) {
   const price = numInput({ value: pt.price ?? '', placeholder: 'اختياري' });
   const sgOpts = [{ v: '', l: 'بدون مقاسات (عدد إجمالي)' }, ...active('size_groups').map(g => ({ v: g.id, l: `${g.name} (${(g.sizes || []).join('، ')})` }))];
   const body = h('div', { class: 'form' },
-    field('اسم القطعة', name, { req: true }),
+    field('اسم القطعة', name),
     field('القسم', scopeBox),
     field('المقاسات', select(sgOpts, st.size_group_id || '', v => (st.size_group_id = v || null))),
-    field('التشكيلات (اختياري)', cfgBox, { hint: 'مثل البدلات: قطعتين / 3 قطع - بلوزة رز / 3 قطع - سنجل' }),
-    field('سعر البيع الافتراضي للقطعة', price, { hint: 'بيتعبّى لحاله بعروض الأسعار، وبتقدر تغيّره' }));
+    more('التشكيلات والسعر',
+      field('التشكيلات', cfgBox, { hint: 'مثل: قطعتين / 3 قطع - سنجل' }),
+      field('سعر القطعة بعروض الأسعار', price)));
   return formSheet(pt.id ? 'تعديل نوع قطعة' : 'نوع قطعة جديد', body, async () => {
     need(name.value, 'اكتب اسم القطعة');
     const row = { name: name.value.trim(), scope: st.scope, size_group_id: st.size_group_id, configs: st.configs, price: price.value === '' ? null : +price.value };
@@ -156,8 +157,8 @@ export function workshopForm(w = {}, preset = {}) {
   const tBox = h('div', { class: 'pick' });
   const drawT = () => { tBox.innerHTML = ''; active('workshop_types').forEach(t => tBox.append(h('button', { type: 'button', class: st.types.includes(t.id) ? 'on' : '', onclick() { st.types = st.types.includes(t.id) ? st.types.filter(x => x !== t.id) : [...st.types, t.id]; drawT(); } }, t.name))); };
   drawT();
-  const body = h('div', { class: 'form' }, field('اسم المشغل', f.name, { req: true }), field('نوع الشغل (اختار واحد أو أكثر)', tBox, { req: true }),
-    h('div', { class: 'two' }, field('الهاتف', f.phone), field('المسؤول', f.contact)), field('ملاحظات', f.notes));
+  const body = h('div', { class: 'form' }, field('اسم المشغل', f.name), field('شو بيشتغل', tBox), field('الهاتف', f.phone),
+    more('تفاصيل إضافية', field('المسؤول', f.contact), field('ملاحظات', f.notes)));
   return formSheet(w.id ? 'تعديل مشغل' : 'مشغل جديد', body, async () => {
     need(f.name.value, 'اكتب اسم المشغل');
     if (!st.types.length) throw new Error('اختار نوع شغل المشغل');

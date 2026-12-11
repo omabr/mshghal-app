@@ -39,7 +39,9 @@ function cleanRow(r) {
 export async function insert(t, row) { const [r] = await insertMany(t, [row]); return r; }
 export async function insertMany(t, rows) {
   if (!rows.length) return [];
-  const prepared = rows.map(r => cleanRow({ id: r.id || uid(), archived: false, ...r }));
+  const NUM = { sales: 'no', orders: 'no', order_moves: 'no', quotes: 'no', rolls: 'code' }[t];
+  // بالسحابة الرقم بيتعطى من السيرفر عشان ما يتكرر بين الموظفين
+  const prepared = rows.map(r => cleanRow({ id: r.id || uid(), archived: false, ...r, ...(S.mode === 'cloud' && NUM ? { [NUM]: null } : {}) }));
   let out;
   if (S.mode === 'demo') {
     out = prepared.map(r => ({ created_at: new Date().toISOString(), created_by: S.user?.id, ...r }));
@@ -48,7 +50,8 @@ export async function insertMany(t, rows) {
     if (error) throw new Error(error.message);
     out = data;
   }
-  (S.data[t] ||= []).push(...out);
+  const list = (S.data[t] ||= []);
+  for (const r of out) { const i = list.findIndex(x => x.id === r.id); if (i >= 0) list[i] = r; else list.push(r); }
   changed();
   return out;
 }
@@ -106,6 +109,18 @@ export async function loadAll() {
     TABLES.forEach((t, i) => (S.data[t] = res[i]));
   }
   S.ver++;
+}
+// تحديث لحظي: أي تغيير من موظف ثاني بيوصل مباشرة
+let live = null;
+export function subscribe() {
+  if (S.mode !== 'cloud' || live) return;
+  live = S.sb.channel('ghurza-db').on('postgres_changes', { event: '*', schema: 'public' }, p => {
+    const t = p.table; if (!TABLES.includes(t)) return;
+    const list = (S.data[t] ||= []);
+    if (p.eventType === 'DELETE') { const id = p.old?.id; S.data[t] = list.filter(r => r.id !== id); }
+    else if (p.new?.id) { const i = list.findIndex(r => r.id === p.new.id); if (i >= 0) list[i] = p.new; else list.push(p.new); }
+    S.ver++; S.onData && S.onData();
+  }).subscribe();
 }
 export function resetDemo() { try { localStorage.removeItem(LS); } catch { /* */ } S.data = seed(); S.ver++; persist(); S.onData && S.onData(); }
 

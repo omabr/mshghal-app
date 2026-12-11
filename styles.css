@@ -427,3 +427,30 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
   #print-root .doc{border:0;padding:0;max-width:none}
 }
 @media (min-width:1100px){.top-brand{visibility:hidden}}
+
+/* تفاصيل إضافية مطوية */
+details.more{border-radius:14px;background:var(--bg);padding:0 14px}
+details.more>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;font-size:14px;font-weight:500;color:var(--ink2);cursor:pointer}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary .mc{width:16px;height:16px;color:var(--muted);transition:transform .2s}
+details.more[open]>summary .mc{transform:rotate(-90deg)}
+details.more .more-b{display:grid;gap:14px;padding:2px 0 14px}
+
+/* تتبع الطلبية */
+.track{padding:16px 16px 18px;margin-bottom:16px}
+.tk-h{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:16px}
+.tk-h b{font-size:17px;font-weight:600}
+.tk-steps{display:flex;align-items:flex-start;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.tk-steps::-webkit-scrollbar{display:none}
+.tk-s{flex:1 0 52px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:3px;color:var(--muted)}
+.tk-c{width:36px;height:36px;color:var(--acc)}
+.tk-c svg{width:100%;height:100%;display:block}
+.tk-s.done .tk-c{color:var(--ok)}
+.tk-s b{font-size:12px;font-weight:600;color:var(--ink2);white-space:nowrap}
+.tk-s.cur b{color:var(--acc)}
+.tk-s span{font-size:10.5px;white-space:nowrap}
+.tk-l{flex:1 1 8px;min-width:4px;height:3px;border-radius:3px;background:var(--line);margin-top:17px}
+.tk-l.done{background:var(--ok)}
+.tk-next{margin-top:16px;padding-top:14px;border-top:1px solid var(--line2);display:grid;gap:8px}
+.tk-more{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.oc-f .chip .ic{width:13px;height:13px}

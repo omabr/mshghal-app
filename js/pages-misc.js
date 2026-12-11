@@ -75,7 +75,9 @@ export function quickMove() {
 }
 
 // ===================== التنبيهات =====================
+let alMemo = { v: -1, r: [] };
 export function computeAlerts() {
+  if (alMemo.v === S.ver) return alMemo.r;
   const out = [];
   const t = today(), soon = addDays(t, 3);
   for (const o of all('orders')) {
@@ -91,6 +93,7 @@ export function computeAlerts() {
   if (can('quotes')) for (const q of all('quotes')) if (!q.archived && q.status === 'sent' && daysSince(q.date) >= 5 && quoteStatus(q)[0] === 'مرسل') out.push(['info', 'quote', 'تابع عرض السعر', `${partyName(q.customer_id)} · عرض #${q.no} من ${daysSince(q.date)} يوم`, '#quote-' + q.id]);
   if (can('sales')) for (const x of all('sales')) if (!x.archived && x.status === 'draft') out.push(['info', 'cart', 'بيع مسودة', `${partyName(x.trader_id)} · #${x.no}`, '#sale-' + x.id]);
   if (isAdmin() && S.mode === 'cloud') { const n = all('profiles').filter(p => !p.active).length; if (n) out.push(['info', 'users', 'موظفين بانتظار التفعيل', `${n} حساب`, '#setup-users']); }
+  alMemo = { v: S.ver, r: out };
   return out;
 }
 export function alertsSheet() {
