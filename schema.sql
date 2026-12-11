@@ -249,3 +249,21 @@ insert into public.piece_types(id, name, scope, size_group_id, configs) values
  ('pt10','قميص','school','sg-kids','[]'),
  ('pt11','تنورة','school','sg-kids','[]')
 on conflict (id) do nothing;
+
+-- ---------- تحصين الدوال + تأكيد الحسابات تلقائياً (تطبيق داخلي؛ التفعيل من المدير) ----------
+revoke execute on function public.audit() from public, anon, authenticated;
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+revoke execute on function public.is_active() from public, anon;
+revoke execute on function public.is_admin() from public, anon;
+grant execute on function public.is_active() to authenticated;
+grant execute on function public.is_admin() to authenticated;
+create or replace function public.auto_confirm_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.email_confirmed_at is null then new.email_confirmed_at := now(); end if;
+  return new;
+end $$;
+revoke execute on function public.auto_confirm_user() from public, anon, authenticated;
+drop trigger if exists auto_confirm_user on auth.users;
+create trigger auto_confirm_user before insert on auth.users
+for each row execute function public.auto_confirm_user();
