@@ -169,18 +169,18 @@ export function cancelBreaks(order, moveId) {
   }
   return false;
 }
+// حالة الطلبية حسب مكانها: [النص، اللون، المفتاح]
 export function orderStatus(order) {
-  if (order.status === 'cancelled') return ['ملغاة', 'bad'];
-  if (order.status === 'closed') return ['مكتملة', 'ok'];
-  const { tot: t, hasAny } = orderCalc(order);
-  if (t.ordered > 0 && t.delivered >= t.ordered) return ['مكتملة', 'ok'];
-  if (t.delivered > 0) return ['مسلّمة جزئياً', 'acc'];
-  if (t.ready > 0 && t.ready >= t.ordered) return ['جاهزة', 'ok'];
-  if (t.ready > 0) return ['جاهزة جزئياً', 'info'];
-  if (hasAny) return ['قيد التنفيذ', 'warn'];
-  return ['جديدة', ''];
+  if (order.status === 'cancelled') return ['ملغاة', 'bad', 'done'];
+  if (order.status === 'closed') return ['اتسلّمت', 'ok', 'done'];
+  const { tot: t, hasMat } = orderCalc(order);
+  if (t.ordered > 0 && t.delivered >= t.ordered) return ['اتسلّمت', 'ok', 'done'];
+  const atWs = (hasMat || t.recvSew ? t.atSew : 0) + Object.values(t.atFin || {}).reduce((a, b) => a + b, 0);
+  if (atWs > 0) return ['عند المشاغل', 'warn', 'ws'];
+  if (!hasMat && !t.recvSew && !t.delivered) return ['جديدة', '', 'new'];
+  return ['عندنا', 'info', 'us'];
 }
-export const isDone = o => ['مكتملة', 'ملغاة'].includes(orderStatus(o)[0]);
+export const isDone = o => orderStatus(o)[2] === 'done';
 export const isLate = o => !!o.due && o.due < today() && !isDone(o);
 export function orderTitle(o) { return `${partyName(o.customer_id)}`; }
 export const orderNo = o => (o.kind === 'pro' ? 'هـ-' : 'م-') + o.no;

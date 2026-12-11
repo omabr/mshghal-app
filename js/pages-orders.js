@@ -16,56 +16,46 @@ function custAvatar(id) {
   const p = get('parties', id);
   return h('div', { class: 'av' }, p?.logo ? h('img', { src: p.logo, alt: '' }) : icon(p?.kind === 'org' ? 'brief' : 'school'));
 }
-function progress(t) {
-  const del = t.ordered ? Math.min(100, (t.delivered / t.ordered) * 100) : 0;
-  const rdy = t.ordered ? Math.min(100 - del, (t.ready / t.ordered) * 100) : 0;
-  return h('div', { class: 'prog', title: `مسلّم ${fmt(t.delivered)} · جاهز ${fmt(t.ready)} من ${fmt(t.ordered)}` }, h('i', { class: 'p1', style: { width: del + '%' } }), h('i', { class: 'p2', style: { width: rdy + '%' } }));
-}
 
 // ===================== قائمة الطلبيات =====================
-const ost = { school: { st: 'open', q: '' }, pro: { st: 'open', q: '' } };
+const ost = { school: { st: null, q: '' }, pro: { st: null, q: '' } };
+const PLACES = [['new', 'جديدة'], ['ws', 'عند المشاغل'], ['us', 'عندنا'], ['done', 'اتسلّمت']];
 export function renderOrders(root, kind) {
   const K = ORDER_KIND[kind], st = ost[kind];
   const ed = can(secOf(kind), 'edit');
   const list = all('orders').filter(o => o.kind === kind && !o.archived);
-  const groups = { open: list.filter(o => !isDone(o)), late: list.filter(isLate), done: list.filter(isDone) };
-  root.append(pageHead({ title: K.label, ic: K.icon, actions: [btn(kind === 'pro' ? 'الجهات' : 'المدارس', 'building', () => go('setup-' + K.cust)), ...(ed ? [btn('طلبية جديدة', 'plus', () => orderForm(kind), 'primary')] : [])] }));
-  const tabs = [['open', 'مفتوحة', groups.open.length], ...(groups.late.length ? [['late', 'متأخرة', groups.late.length]] : []), ['done', 'مكتملة', groups.done.length]];
-  if (st.st === 'late' && !groups.late.length) st.st = 'open';
-  root.append(segTabs(tabs, st.st, k => { st.st = k; root.innerHTML = ''; renderOrders(root, kind); }));
+  const groups = { new: [], ws: [], us: [], done: [] };
+  for (const o of list) groups[orderStatus(o)[2]].push(o);
+  if (!st.st) st.st = ['ws', 'us', 'new', 'done'].find(k => groups[k].length) || 'ws';
+  root.append(pageHead({ title: K.label, ic: K.icon, actions: ed ? [btn('طلبية جديدة', 'plus', () => orderForm(kind), 'primary')] : [],
+    menu: [[kind === 'pro' ? 'الجهات' : 'المدارس', 'building', () => go('setup-' + K.cust)]] }));
+  const tabs = segTabs(PLACES.map(([k, l]) => [k, l, groups[k].length]), st.st, k => { st.st = k; root.innerHTML = ''; renderOrders(root, kind); });
+  tabs.classList.add('fit'); root.append(tabs);
   root.append(h('div', { class: 'toolbar' }, searchBox(st.q, `ابحث باسم ${K.custLabel} أو رقم الطلبية…`, v => { st.q = v; draw(); })));
   const box = h('div'); root.append(box);
   const draw = () => {
     box.innerHTML = '';
     const rows = groups[st.st].filter(o => !st.q || match(`${orderNo(o)} ${o.no} ${partyName(o.customer_id)} ${o.season || ''}`, st.q))
       .sort((a, b) => (isLate(b) - isLate(a)) || String(a.due || '9').localeCompare(String(b.due || '9')) || b.no - a.no);
-    if (!rows.length) { box.append(h('div', { class: 'card' }, empty(K.icon, 'ما في طلبيات هون', null, ed && st.st === 'open' ? btn('طلبية جديدة', 'plus', () => orderForm(kind), 'primary') : null))); return; }
+    if (!rows.length) { box.append(h('div', { class: 'card' }, empty(K.icon, 'ما في طلبيات هون', null, ed && st.st === 'new' ? btn('طلبية جديدة', 'plus', () => orderForm(kind), 'primary') : null))); return; }
     box.append(h('div', { class: 'grid g2' }, rows.map(orderCard)));
   };
   draw();
 }
-// وين معظم قطع الطلبية هلأ
-export function orderWhere(o, c = orderCalc(o)) {
-  const t = c.tot;
-  if (!t.ordered && !t.delivered) return null;
-  if (t.ordered && t.delivered >= t.ordered) return ['مسلّمة كاملة', 'ok'];
-  const b = [];
-  if (c.hasMat || t.recvSew) b.push(['عند الخياطة', t.atSew]);
-  b.push(['عندنا قبل التشطيب', t.atUs]);
-  for (const [sid, n] of Object.entries(t.atFin)) b.push(['عند ال' + wtName(sid), n]);
-  b.push(['جاهزة عندنا', t.ready]);
-  const top = b.filter(x => x[1] > 0).sort((a, b) => b[1] - a[1])[0];
-  if (!top) return c.hasMat ? ['عند الخياطة', ''] : ['لسا ما بلّشت', ''];
-  return [top[0] + ' · ' + fmt(top[1]), top[0].startsWith('جاهزة') ? 'acc' : ''];
+// أسماء المشاغل اللي عندها قطع من الطلبية
+function wsNames(o, c) {
+  const t = c.tot, out = [];
+  if ((c.hasMat || t.recvSew) && t.atSew > 0) out.push('الخياطة');
+  for (const [sid, n] of Object.entries(t.atFin || {})) if (n > 0) out.push('ال' + wtName(sid));
+  return out;
 }
 export function orderCard(o) {
-  const c = orderCalc(o), late = isLate(o), w = orderWhere(o, c);
-  const pct = c.tot.ordered ? Math.round((c.tot.delivered / c.tot.ordered) * 100) : 0;
+  const c = orderCalc(o), late = isLate(o), [, , pk] = orderStatus(o);
+  const at = pk === 'ws' ? wsNames(o, c) : [];
   return h('a', { class: 'card oc', href: '#order-' + o.id },
     h('div', { class: 'oc-h' }, custAvatar(o.customer_id), h('div', { class: 'lt' }, h('b', null, partyName(o.customer_id)), h('span', null, `${orderNo(o)}${o.due ? ' · التسليم ' + fdate(o.due) : ''}`)),
       late ? chip('متأخرة', 'bad') : o.status === 'cancelled' ? chip('ملغاة', 'bad') : null),
-    progress(c.tot),
-    h('div', { class: 'oc-f' }, w ? h('span', { class: 'chip ' + w[1] }, icon('pin'), w[0]) : h('span'), h('span', { class: 'num' }, pct + '% مسلّم')));
+    at.length ? h('div', { class: 'oc-at' }, icon('scissors'), 'عند ' + at.join('، ')) : null);
 }
 
 // ===================== نموذج الطلبية =====================
@@ -167,60 +157,13 @@ export function renderOrder(root, id) {
       cust && ['صفحة ' + (o.kind === 'pro' ? 'الجهة' : 'المدرسة'), 'building', () => go('party-' + cust.id)],
       can(secOf(o.kind), 'edit') && ['تكرار الطلبية لموسم جديد', 'repeat', () => duplicateOrder(o)],
       ed && ['خيارات أخرى (إغلاق، إلغاء، أرشفة)', 'dots', () => orderMore(o)]] }));
-  root.append(tracker(o, c, ed));
+  const at = orderStatus(o)[2] === 'ws' ? wsNames(o, c) : [];
+  root.append(h('div', { class: 'o-st' }, chip(stl, stc), at.length ? h('span', { class: 'small muted' }, 'عند ' + at.join('، ')) : null, isLate(o) ? chip(`متأخرة ${daysSince(o.due)} يوم`, 'bad') : null));
   root.append(segTabs([['pcs', 'القطع'], ['moves', 'الحركات', c.moves.length], ['mats', 'المواد']], otab.v, k => { otab.v = k; root.innerHTML = ''; renderOrder(root, id); }));
   if (otab.v === 'pcs') root.append(piecesView(o, c));
   if (otab.v === 'moves') root.append(movesView(o, c));
   if (otab.v === 'mats') root.append(matsView(o, c));
   if (o.notes && otab.v === 'pcs') root.append(h('div', { class: 'small muted', style: { margin: '14px 4px' } }, 'ملاحظات: ', o.notes));
-}
-// ===================== تتبع الطلبية =====================
-function stepsOf(o, c) {
-  const sew = sewId(), t = c.tot, S = c.stages || {};
-  const pct = (a, b) => (b > 0 ? Math.min(100, Math.round((a / b) * 100)) : 0);
-  const steps = [{ k: 'mat', l: 'المواد', p: c.hasMat || t.recvSew ? 100 : 0, sub: c.hasMat ? 'انبعتت' : 'لسا' }];
-  steps.push({ k: 'sew', l: 'الخياطة', p: pct(S[sew]?.recv || 0, S[sew]?.need || t.ordered), sub: `${fmt(S[sew]?.recv || 0)} من ${fmt(S[sew]?.need || t.ordered)}` });
-  for (const f of finishTypes()) if (S[f.id]) steps.push({ k: f.id, l: f.name, p: pct(S[f.id].recv, S[f.id].need), sub: `${fmt(S[f.id].recv)} من ${fmt(S[f.id].need)}` });
-  steps.push({ k: 'del', l: 'التسليم', p: pct(t.delivered, t.ordered), sub: `${fmt(t.delivered)} من ${fmt(t.ordered)}` });
-  return steps;
-}
-// الخطوة الجاية: شو لازم ينعمل هلأ على هاي الطلبية
-function nextSteps(o, c) {
-  const sew = sewId(), t = c.tot, out = [];
-  const waiting = {}, atFin = t.atFin || {};
-  for (const L of c.lines) L.stages.forEach((sid, i) => { if (i > 0) for (const p of Object.values(L.per)) waiting[sid] = (waiting[sid] || 0) + Math.max(0, p.atUs[i - 1]); });
-  if (!c.hasMat && !t.recvSew) out.push(['ابعت القماش والكلف لمشغل الخياطة', 'mat_out', sew, null]);
-  for (const [sid, n] of Object.entries(waiting)) if (n > 0) out.push([`ابعت ${fmt(n)} قطعة لل${wtName(sid)}`, 'send', sid, n]);
-  if (t.ready > 0) out.push([`سلّم ${fmt(t.ready)} قطعة جاهزة`, 'deliver', null, t.ready]);
-  if ((c.hasMat || t.recvSew) && t.atSew > 0) out.push([`استلم من الخياطة (باقي ${fmt(t.atSew)})`, 'recv', sew, null]);
-  for (const [sid, n] of Object.entries(atFin)) if (n > 0) out.push([`استلم من ال${wtName(sid)} (عندهم ${fmt(n)})`, 'recv', sid, null]);
-  return out;
-}
-function tracker(o, c, ed) {
-  const t = c.tot, [stl, stc] = orderStatus(o), late = isLate(o);
-  const steps = stepsOf(o, c);
-  const curIdx = steps.findIndex(x => x.p < 100);
-  const R = 15, C = 2 * Math.PI * R;
-  const stepEl = (x, i) => {
-    const done = x.p >= 100, cur = i === curIdx;
-    return h('div', { class: 'tk-s' + (done ? ' done' : cur ? ' cur' : '') },
-      h('div', { class: 'tk-c', html: done
-        ? `<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" fill="currentColor"/><path d="m11.5 18.5 4.5 4.5 8.5-9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-        : `<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="${R}" fill="#fff" stroke="#E6E2D9" stroke-width="3.5"/><circle cx="18" cy="18" r="${R}" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="${(C * x.p) / 100} ${C}" transform="rotate(-90 18 18)"/><text x="18" y="22" text-anchor="middle" font-size="10" font-weight="600" fill="#17202A">${x.p}%</text></svg>` }),
-      h('b', null, x.l), h('span', { class: 'num' }, x.sub));
-  };
-  const nx = o.status === 'cancelled' || isDone(o) ? [] : nextSteps(o, c);
-  const where = orderWhere(o, c);
-  return h('div', { class: 'card track' },
-    h('div', { class: 'tk-h' },
-      h('div', null, h('div', { class: 'small muted' }, 'وين الطلبية هلأ'), h('b', null, where ? where[0] : '—')),
-      h('div', { class: 'row-g' }, late ? chip(`متأخرة ${daysSince(o.due)} يوم`, 'bad') : null, chip(stl, stc))),
-    h('div', { class: 'tk-steps' }, steps.flatMap((x, i) => [i ? h('i', { class: 'tk-l' + (steps[i - 1].p >= 100 ? ' done' : '') }) : null, stepEl(x, i)])),
-    nx.length && ed ? h('div', { class: 'tk-next' },
-      h('div', { class: 'small muted' }, 'الخطوة الجاية'),
-      h('button', { class: 'btn primary block', onclick: () => moveForm(o, nx[0][1], nx[0][2], { prefill: nx[0][3] != null }) }, icon('bolt'), nx[0][0]),
-      nx.length > 1 ? h('div', { class: 'tk-more' }, nx.slice(1, 4).map(([l, k, sid, n]) => h('button', { class: 'link-btn', onclick: () => moveForm(o, k, sid, { prefill: n != null }) }, icon('chevL'), l))) : null) : null,
-    o.status !== 'cancelled' && isDone(o) ? h('div', { class: 'alert info', style: { marginTop: '12px' } }, icon('check'), 'الطلبية مكتملة') : null);
 }
 export function movePicker(o) {
   const sew = sewId();
