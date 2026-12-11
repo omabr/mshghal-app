@@ -17,7 +17,7 @@ export const MOVE_KIND = {
 };
 export const SALE_STATUS = { draft: ['مسودة', ''], confirmed: ['مؤكدة', 'acc'], delivered: ['مسلّمة', 'ok'], cancelled: ['ملغاة', 'bad'] };
 export const QUOTE_STATUS = { draft: ['مسودة', ''], sent: ['مرسل', 'info'], accepted: ['مقبول', 'ok'], rejected: ['مرفوض', 'bad'], expired: ['منتهي', 'warn'] };
-export const STOCK_KIND = { purchase: 'شراء', to_workshop: 'إرسال لمشغل', return: 'مرتجع من مشغل', sale: 'طلب تاجر', sale_return: 'مرتجع من تاجر', adjust: 'تسوية جرد', reverse: 'إلغاء حركة' };
+export const STOCK_KIND = { purchase: 'شراء', to_workshop: 'إرسال لمشغل', return: 'مرتجع من مشغل', sale: 'بيع', sale_return: 'مرتجع من تاجر', adjust: 'تسوية جرد', reverse: 'إلغاء حركة' };
 
 export const colorName = id => get('colors', id)?.name || '';
 export const partyName = id => get('parties', id)?.name || '—';

@@ -189,7 +189,7 @@ function movesList() {
   return h('div', { class: 'card list' }, ms.map(m => moveRow(m, true)));
 }
 function refText(m) {
-  if (m.ref_table === 'sales') { const s = get('sales', m.ref_id); return s ? `طلب تاجر #${s.no} · ${partyName(s.trader_id)}` : ''; }
+  if (m.ref_table === 'sales') { const s = get('sales', m.ref_id); return s ? `بيع #${s.no} · ${partyName(s.trader_id)}` : ''; }
   if (m.ref_table === 'order_moves') { const om = get('order_moves', m.ref_id); const o = om && get('orders', om.order_id); return o ? `${o.kind === 'pro' ? 'هـ-' : 'م-'}${o.no} · ${partyName(o.customer_id)}` : ''; }
   return m.note && !String(m.note).startsWith('rev:') ? m.note : '';
 }
@@ -331,7 +331,7 @@ const sal = { st: 'open', q: '' };
 export function renderSales(root) {
   const ed = can('sales', 'edit');
   const list = all('sales').filter(s => !s.archived);
-  root.append(pageHead({ title: 'التجار', ic: 'cart', actions: ed ? [btn('طلب تاجر', 'plus', () => saleForm(), 'primary')] : [] }));
+  root.append(pageHead({ title: 'التجار', ic: 'cart', actions: ed ? [btn('بيع جديد', 'plus', () => saleForm(), 'primary')] : [] }));
   const grp = { open: s => ['draft', 'confirmed'].includes(s.status), done: s => s.status === 'delivered', all: () => true };
   root.append(segTabs([['open', 'مفتوحة', list.filter(grp.open).length], ['done', 'مسلّمة', list.filter(grp.done).length], ['all', 'الكل', list.length]], sal.st, k => { sal.st = k; root.innerHTML = ''; renderSales(root); }));
   root.append(h('div', { class: 'toolbar' }, searchBox(sal.q, 'ابحث باسم التاجر أو الرقم…', v => { sal.q = v; draw(); })));
@@ -340,7 +340,7 @@ export function renderSales(root) {
     box.innerHTML = '';
     const rows = list.filter(s => grp[sal.st](s) && (!sal.q || match(`${s.no} ${partyName(s.trader_id)} ${(s.lines || []).map(l => itemLabel(l.item_id)).join(' ')}`, sal.q)))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.no - a.no);
-    if (!rows.length) { box.append(h('div', { class: 'card' }, empty('cart', 'ما في طلبات تجار هون', null, ed ? btn('طلب تاجر', 'plus', () => saleForm(), 'primary') : null))); return; }
+    if (!rows.length) { box.append(h('div', { class: 'card' }, empty('cart', 'ما في مبيعات هون', null, ed ? btn('بيع جديد', 'plus', () => saleForm(), 'primary') : null))); return; }
     box.append(h('div', { class: 'card list' }, rows.map(s => {
       const [stl, stc] = SALE_STATUS[s.status] || SALE_STATUS.draft;
       return row({ href: '#sale-' + s.id, av: avatar('cart'), title: partyName(s.trader_id), sub: `#${s.no} · ${fdate(s.date)} · ${(s.lines || []).length} صنف`, end: chip(stl, stc) });
@@ -372,14 +372,14 @@ export function saleForm(s = {}) {
       toast(confirmNow ? 'تم التأكيد والخصم من المخزون' : 'تم الحفظ كمسودة');
       done = true; sh.close(); res(saved.id); go('sale-' + saved.id);
     });
-    const sh = sheet({ title: s.id ? `تعديل طلب تاجر #${s.no}` : 'طلب تاجر جديد', wide: true, body,
-      actions: [h('button', { class: 'btn ghost', onclick: save(false) }, 'حفظ كمسودة'), h('button', { class: 'btn primary', onclick: save(true) }, icon('check'), 'تأكيد وخصم من المخزون')],
+    const sh = sheet({ title: s.id ? `تعديل بيع #${s.no}` : 'بيع جديد', wide: true, body,
+      actions: [h('button', { class: 'btn ghost', onclick: save(false) }, 'حفظ كمسودة'), h('button', { class: 'btn primary', onclick: save(true) }, icon('check'), 'تأكيد البيع')],
       onClose() { if (!done) res(null); } });
   });
 }
 function saleDoc(s) {
   return {
-    title: 'سند تسليم بضاعة', no: s.no, date: s.date, partyLabel: 'التاجر', party: partyName(s.trader_id),
+    title: 'سند بيع / تسليم بضاعة', no: s.no, date: s.date, partyLabel: 'التاجر', party: partyName(s.trader_id),
     head: ['#', 'الصنف', 'الكمية', 'الوحدة', 'الأثواب'], numCols: [0, 2],
     rows: (s.lines || []).map((l, i) => { const it = get('items', l.item_id); return [i + 1, itemLabel(it), fmt(l.qty), it?.unit || '', (l.rolls || []).map(r => '#' + (get('rolls', r.roll_id)?.code ?? '')).join('، ')]; }),
     notes: s.notes,
@@ -394,7 +394,7 @@ export function renderSale(root, id) {
   const menu = [['طباعة / مشاركة', 'printer', () => docPreview(saleDoc(s))]];
   if (ed) {
     if (s.status === 'draft') {
-      primary = btn('تأكيد وخصم من المخزون', 'check', guard(async () => {
+      primary = btn('تأكيد البيع', 'check', guard(async () => {
         if (!(s.lines || []).every(l => get('items', l.item_id)?.cat !== 'fabric' || (l.rolls || []).length)) { toast('حدد الأثواب أولاً', 'warn'); return saleForm(s); }
         if (!(await checkOut(s.lines))) return;
         await stockOut(s.lines, { kind: 'sale', ref_table: 'sales', ref_id: s.id, date: s.date });
@@ -404,13 +404,13 @@ export function renderSale(root, id) {
     }
     if (s.status === 'confirmed') primary = btn('تم التسليم', 'truck', guard(async () => { await update('sales', s.id, { status: 'delivered' }); toast('تم'); }), 'primary');
     if (['confirmed', 'delivered'].includes(s.status)) menu.push(['تسجيل مرتجع', 'undo', () => saleReturn(s)]);
-    if (s.status !== 'cancelled') menu.push(['إلغاء الطلب', 'x', guard(async () => {
-      if (!(await ask(s.status === 'draft' ? 'إلغاء المسودة؟' : 'إلغاء الطلب رح يرجّع الكميات للمخزون. متأكد؟', { ok: 'إلغاء الطلب', danger: true }))) return;
+    if (s.status !== 'cancelled') menu.push(['إلغاء البيع', 'x', guard(async () => {
+      if (!(await ask(s.status === 'draft' ? 'إلغاء المسودة؟' : 'إلغاء البيع رح يرجّع الكميات للمخزون. متأكد؟', { ok: 'إلغاء البيع', danger: true }))) return;
       if (s.status !== 'draft') await reverseStock(s.id);
       await update('sales', s.id, { status: 'cancelled' }); toast('تم الإلغاء');
     }), 'danger']);
   }
-  root.append(pageHead({ title: partyName(s.trader_id), sub: `طلب تاجر #${s.no} · ${fdate(s.date)}`, actions: primary ? [primary] : [], menu }));
+  root.append(pageHead({ title: partyName(s.trader_id), sub: `بيع #${s.no} · ${fdate(s.date)}`, actions: primary ? [primary] : [], menu }));
   root.append(h('div', { class: 'hero' }, h('div', null, h('div', { class: 'hl' }, 'الحالة'), h('div', { style: { marginTop: '6px' } }, chip(stl, stc))), s.notes ? h('div', { class: 'hs' }, s.notes) : null));
   root.append(h('div', { class: 'card list' }, (s.lines || []).map(l => { const it = get('items', l.item_id);
     return row({ av: avatar(it?.cat === 'fabric' ? 'roll' : 'button'), title: itemLabel(it), sub: (l.rolls || []).map(r => `ثوب #${get('rolls', r.roll_id)?.code} (${fmt(r.qty)})`).join('، ') || null, end: h('b', { class: 'num' }, `${fmt(l.qty)} ${it?.unit || ''}`) }); })));
@@ -426,7 +426,7 @@ function saleReturn(s) {
       const q = numInput({ placeholder: it?.unit, oninput() { l.qty = +q.value || 0; } });
       return h('div', { class: 'lbox' }, field(itemLabel(it), q));
     }));
-  return formSheet(`مرتجع من طلب #${s.no}`, box, async () => {
+  return formSheet(`مرتجع من بيع #${s.no}`, box, async () => {
     lines.forEach(l => { if ((l.rolls || []).length) l.qty = l.rolls.reduce((a, r) => a + r.qty, 0); });
     if (!lines.some(l => +l.qty > 0)) throw new Error('اكتب كمية المرتجع');
     await stockBack(lines.map(l => ({ ...l, rolls: (l.rolls || []).filter(r => r.qty > 0) })), { kind: 'sale_return', ref_table: 'sales', ref_id: s.id, date: today(), note: 'مرتجع من ' + partyName(s.trader_id) });

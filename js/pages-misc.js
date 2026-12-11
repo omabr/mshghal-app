@@ -46,7 +46,7 @@ export function quickAdd() {
     ['الطلبيات', [can('school', 'edit') || can('pro', 'edit') ? ['تسجيل حركة على طلبية', 'bolt', quickMove] : null,
       can('school', 'edit') ? ['طلبية مدرسية جديدة', 'school', () => orderForm('school')] : null,
       can('pro', 'edit') ? ['طلبية مهنية جديدة', 'brief', () => orderForm('pro')] : null].filter(Boolean)],
-    ['المخزون والتجار', [can('sales', 'edit') ? ['طلب تاجر (قماش أو كلف)', 'cart', () => saleForm()] : null,
+    ['المخزون والتجار', [can('sales', 'edit') ? ['بيع لتاجر', 'cart', () => saleForm()] : null,
       can('inventory', 'edit') ? ['وارد / شراء للمخزون', 'inbox', () => purchaseForm()] : null].filter(Boolean)],
     ['غير ذلك', [can('quotes', 'edit') ? ['عرض سعر', 'quote', () => quoteForm()] : null,
       can('workshops', 'edit') ? ['مشغل جديد', 'scissors', () => workshopForm()] : null].filter(Boolean)],
@@ -80,7 +80,7 @@ export function computeAlerts() {
   }
   if (can('inventory')) for (const i of lowItems()) out.push(['warn', 'alert', 'صنف قرب يخلص', `${itemLabel(i)} · باقي ${fmt(itemQty(i.id))} ${i.unit || ''}`, '#item-' + i.id]);
   if (can('quotes')) for (const q of all('quotes')) if (!q.archived && q.status === 'sent' && daysSince(q.date) >= 5 && quoteStatus(q)[0] === 'مرسل') out.push(['info', 'quote', 'تابع عرض السعر', `${partyName(q.customer_id)} · عرض #${q.no} من ${daysSince(q.date)} يوم`, '#quote-' + q.id]);
-  if (can('sales')) for (const x of all('sales')) if (!x.archived && x.status === 'draft') out.push(['info', 'cart', 'طلب تاجر مسودة', `${partyName(x.trader_id)} · #${x.no}`, '#sale-' + x.id]);
+  if (can('sales')) for (const x of all('sales')) if (!x.archived && x.status === 'draft') out.push(['info', 'cart', 'بيع مسودة', `${partyName(x.trader_id)} · #${x.no}`, '#sale-' + x.id]);
   if (isAdmin() && S.mode === 'cloud') { const n = all('profiles').filter(p => !p.active).length; if (n) out.push(['info', 'users', 'موظفين بانتظار التفعيل', `${n} حساب`, '#setup-users']); }
   alMemo = { v: S.ver, r: out };
   return out;
@@ -106,7 +106,7 @@ export function renderParty(root, id) {
   const sales = all('sales').filter(x => x.trader_id === id && !x.archived);
   const kind = p.kind === 'org' ? 'pro' : 'school';
   root.append(pageHead({ title: p.name, sub: [KIND_LABEL[p.kind], p.contact, p.address].filter(Boolean).join(' · '), img: p.logo, ic: p.kind === 'school' ? 'school' : p.kind === 'org' ? 'brief' : p.kind === 'trader' ? 'cart' : 'truck',
-    actions: isCust && can(kind, 'edit') ? [btn('طلبية جديدة', 'plus', () => orderForm(kind, { customer_id: id }), 'primary')] : p.kind === 'trader' && can('sales', 'edit') ? [btn('طلب تاجر', 'plus', () => saleForm({ trader_id: id }), 'primary')] : [],
+    actions: isCust && can(kind, 'edit') ? [btn('طلبية جديدة', 'plus', () => orderForm(kind, { customer_id: id }), 'primary')] : p.kind === 'trader' && can('sales', 'edit') ? [btn('بيع جديد', 'plus', () => saleForm({ trader_id: id }), 'primary')] : [],
     menu: [ed && ['تعديل البيانات', 'edit', () => partyForm(p.kind, p)], isCust && can('quotes', 'edit') && ['عرض سعر جديد', 'quote', () => quoteForm({ kind, customer_id: id })], ed && [p.archived ? 'إرجاع من الأرشيف' : 'أرشفة', 'archive', guard(async () => { await update('parties', id, { archived: !p.archived }); toast('تم'); })]] }));
   const c = contactBtns(p.phone); if (c) root.append(c);
   if (isCust) {
@@ -119,7 +119,7 @@ export function renderParty(root, id) {
     if (ptab.v !== 'quotes') root.append(orders.length ? h('div', { class: 'grid g2' }, orders.sort((a, b) => b.no - a.no).map(orderCard)) : h('div', { class: 'card' }, empty('box', 'ما في طلبيات لسا', null)));
     else root.append(quotes.length ? h('div', { class: 'card list' }, quotes.sort((a, b) => b.no - a.no).map(q => row({ href: '#quote-' + q.id, av: avatar('quote'), title: `عرض #${q.no}`, sub: `${fdate(q.date)} · ${fmt(quoteTotal(q))}`, end: chip(...quoteStatus(q)) }))) : h('div', { class: 'card' }, empty('quote', 'ما في عروض أسعار', null)));
   } else if (p.kind === 'trader') {
-    root.append(sales.length ? h('div', { class: 'card list' }, sales.sort((a, b) => b.no - a.no).map(x => row({ href: '#sale-' + x.id, av: avatar('cart'), title: `طلب #${x.no}`, sub: `${fdate(x.date)} · ${(x.lines || []).map(l => itemLabel(l.item_id)).join('، ')}`, end: chip(...(SALE_STATUS[x.status] || SALE_STATUS.draft)) }))) : h('div', { class: 'card' }, empty('cart', 'ما في طلبات لهذا التاجر', null)));
+    root.append(sales.length ? h('div', { class: 'card list' }, sales.sort((a, b) => b.no - a.no).map(x => row({ href: '#sale-' + x.id, av: avatar('cart'), title: `بيع #${x.no}`, sub: `${fdate(x.date)} · ${(x.lines || []).map(l => itemLabel(l.item_id)).join('، ')}`, end: chip(...(SALE_STATUS[x.status] || SALE_STATUS.draft)) }))) : h('div', { class: 'card' }, empty('cart', 'ما في مبيعات لهذا التاجر', null)));
   } else {
     const rolls = all('rolls').filter(r => r.supplier_id === id).sort((a, b) => String(b.date).localeCompare(String(a.date)));
     root.append(rolls.length ? h('div', { class: 'card list' }, rolls.slice(0, 100).map(r => row({ href: '#item-' + r.item_id, av: avatar('roll'), title: itemLabel(r.item_id), sub: `ثوب #${r.code} · ${fdate(r.date)}`, end: h('b', { class: 'num' }, fmt(r.qty)) }))) : h('div', { class: 'card' }, empty('truck', 'ما في مشتريات مسجّلة منه', null)));
@@ -193,7 +193,7 @@ export function renderWorkshop(root, id) {
 const REPORTS = [
   ['stock', 'المخزون الحالي', 'box', 'inv', 'كميات القماش والكلف'], ['item', 'حركة صنف', 'layers', 'inv', 'وارد وصادر خلال فترة'],
   ['pieces', 'وين القطع', 'shirt', 'sch', 'كل الطلبيات المفتوحة'], ['customer', 'تقرير مدرسة أو جهة', 'building', 'sch', 'المطلوب والمسلّم والمتبقي'],
-  ['workshop', 'تقرير مشغل', 'scissors', 'wsh', 'كل حركات المشغل'], ['sales', 'طلبات التجار', 'cart', 'sal', 'اللي أخذه التجار خلال فترة'],
+  ['workshop', 'تقرير مشغل', 'scissors', 'wsh', 'كل حركات المشغل'], ['sales', 'مبيعات التجار', 'cart', 'sal', 'بيع التجار خلال فترة'],
   ['fabric', 'استهلاك القماش', 'roll', 'inv', 'لكل طلبية ولكل قطعة'], ['quotes', 'عروض الأسعار', 'quote', 'quo', 'ونسبة القبول'],
 ];
 const rp = { k: 'stock', from: addDays(today(), -30), to: today(), item: null, party: null, pkind: 'school', ws: null, cat: '' };
@@ -290,7 +290,7 @@ export function renderReports(root, id) {
 const stp = { q: '', pk: 'school' };
 const SETUP = [
   ['company', 'المنشأة', 'building', 'set', 'الاسم والشعار والشروط'], ['school', 'المدارس', 'school', 'sch', 'بيانات المدارس وشعاراتها'],
-  ['org', 'الجهات المهنية', 'brief', 'pro', 'شركات ومستشفيات ومصانع'], ['trader', 'التجار', 'cart', 'sal', 'اللي بياخذوا قماش وكلف'],
+  ['org', 'الجهات المهنية', 'brief', 'pro', 'شركات ومستشفيات ومصانع'], ['trader', 'التجار', 'cart', 'sal', 'اللي بيشتروا قماش وكلف'],
   ['supplier', 'الموردين', 'truck', 'inv', 'اللي بنشتري منهم'], ['pt', 'أنواع القطع', 'shirt', 'sch', 'والتشكيلات والمقاسات'],
   ['basics', 'الألوان والمقاسات', 'palette', 'quo', 'والوحدات'], ['ws', 'أنواع شغل المشاغل', 'scissors', 'wsh', 'خياطة، تطريز، طباعة'],
   ['users', 'المستخدمين', 'users', 'rep', 'الموظفين وصلاحياتهم'], ['backup', 'النسخ الاحتياطي', 'db', 'set', 'تنزيل واسترجاع'], ['audit', 'سجل العمليات', 'clock', 'set', 'مين عمل شو ومتى'],
@@ -386,7 +386,7 @@ export function renderSetup(root, id) {
     if (!admin) { box.append(h('div', { class: 'alert info' }, icon('info'), 'للمدير بس.')); return; }
     const lb = h('div', { class: 'card' }, h('div', { class: 'empty' }, h('div', { class: 'spin' })));
     box.append(lb);
-    const TL = { parties: 'زبون/مورد', items: 'صنف', rolls: 'ثوب', stock_moves: 'حركة مخزون', sales: 'طلب تاجر', orders: 'طلبية', order_moves: 'حركة طلبية', quotes: 'عرض سعر', workshops: 'مشغل', piece_types: 'نوع قطعة', colors: 'لون', size_groups: 'مقاسات', units: 'وحدة', workshop_types: 'نوع مشغل' };
+    const TL = { parties: 'زبون/مورد', items: 'صنف', rolls: 'ثوب', stock_moves: 'حركة مخزون', sales: 'بيع', orders: 'طلبية', order_moves: 'حركة طلبية', quotes: 'عرض سعر', workshops: 'مشغل', piece_types: 'نوع قطعة', colors: 'لون', size_groups: 'مقاسات', units: 'وحدة', workshop_types: 'نوع مشغل' };
     fetchAudit(300).then(rows => {
       lb.innerHTML = '';
       lb.append(rows.length ? h('div', { class: 'list' }, rows.map(r => h('div', { class: 'li' }, h('div', { class: 'lt' }, h('b', null, `${{ INSERT: 'إضافة', UPDATE: 'تعديل', DELETE: 'حذف' }[r.op] || r.op} ${TL[r.tbl] || r.tbl}`), h('span', null, r.data?.name || (r.data?.no ? '#' + r.data.no : '') || '')),
@@ -426,7 +426,7 @@ export function globalSearch() {
       ['الأصناف', active('items').filter(i => match(itemLabel(i), q)).slice(0, 8).map(i => [itemLabel(i), `${fmt(itemQty(i.id))} ${i.unit || ''}`, '#item-' + i.id, i.cat === 'fabric' ? 'roll' : 'button'])],
       ['الطلبيات', all('orders').filter(o => match(`${orderNo(o)} ${o.no} ${partyName(o.customer_id)} ${o.season || ''}`, q)).slice(0, 8).map(o => [partyName(o.customer_id), `${orderNo(o)} · ${orderStatus(o)[0]}`, '#order-' + o.id, o.kind === 'pro' ? 'brief' : 'school'])],
       ['المشاغل', active('workshops').filter(w => match(w.name, q)).slice(0, 6).map(w => [w.name, (w.types || []).map(wtName).join(' · '), '#workshop-' + w.id, 'scissors'])],
-      ['التجار', all('sales').filter(x => match(`${x.no} ${partyName(x.trader_id)}`, q)).slice(0, 6).map(x => [`طلب تاجر #${x.no}`, partyName(x.trader_id), '#sale-' + x.id, 'cart'])],
+      ['التجار', all('sales').filter(x => match(`${x.no} ${partyName(x.trader_id)}`, q)).slice(0, 6).map(x => [`بيع #${x.no}`, partyName(x.trader_id), '#sale-' + x.id, 'cart'])],
       ['عروض الأسعار', all('quotes').filter(x => match(`${x.no} ${partyName(x.customer_id)}`, q)).slice(0, 6).map(x => [`عرض #${x.no}`, partyName(x.customer_id), '#quote-' + x.id, 'quote'])],
     ].filter(g => g[1].length);
     const parties = active('parties').filter(p => match(p.name, q)).slice(0, 6);
