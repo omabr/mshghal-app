@@ -29,7 +29,7 @@ export function renderOrders(root, kind) {
   const ed = can(secOf(kind), 'edit');
   const list = all('orders').filter(o => o.kind === kind && !o.archived);
   const groups = { open: list.filter(o => !isDone(o)), late: list.filter(isLate), done: list.filter(isDone) };
-  root.append(pageHead({ title: K.label, actions: ed ? [btn('طلبية جديدة', 'plus', () => orderForm(kind), 'primary')] : [] }));
+  root.append(pageHead({ title: K.label, ic: K.icon, actions: [btn(kind === 'pro' ? 'الجهات' : 'المدارس', 'building', () => go('setup-' + K.cust)), ...(ed ? [btn('طلبية جديدة', 'plus', () => orderForm(kind), 'primary')] : [])] }));
   const tabs = [['open', 'مفتوحة', groups.open.length], ...(groups.late.length ? [['late', 'متأخرة', groups.late.length]] : []), ['done', 'مكتملة', groups.done.length]];
   if (st.st === 'late' && !groups.late.length) st.st = 'open';
   root.append(segTabs(tabs, st.st, k => { st.st = k; root.innerHTML = ''; renderOrders(root, kind); }));
@@ -132,9 +132,13 @@ export function renderOrder(root, id) {
   if (!o) { root.append(empty('box', 'الطلبية غير موجودة', null)); return; }
   const ed = can(secOf(o.kind), 'edit') && o.status !== 'cancelled';
   const c = orderCalc(o), [stl, stc] = orderStatus(o), t = c.tot;
-  root.append(pageHead({ title: partyName(o.customer_id), sub: `${orderNo(o)} · ${o.season || ''}`,
-    actions: ed ? [btn('تسجيل حركة', 'plus', () => movePicker(o), 'primary')] : [],
-    menu: [ed && ['تعديل الطلبية', 'edit', () => orderForm(o.kind, o)], ['طباعة الملخص', 'printer', () => docPreview(orderDoc(o))], ed && ['خيارات أخرى (إغلاق، إلغاء، أرشفة)', 'dots', () => orderMore(o)]] }));
+  const cust = get('parties', o.customer_id);
+  root.append(pageHead({ title: partyName(o.customer_id), sub: `${orderNo(o)} · ${o.season || ''}`, img: cust?.logo, ic: o.kind === 'pro' ? 'brief' : 'school',
+    actions: ed ? [btn('تسجيل حركة', 'bolt', () => movePicker(o), 'primary')] : [],
+    menu: [ed && ['تعديل الطلبية', 'edit', () => orderForm(o.kind, o)], ['طباعة الملخص', 'printer', () => docPreview(orderDoc(o))],
+      cust && ['صفحة ' + (o.kind === 'pro' ? 'الجهة' : 'المدرسة'), 'building', () => go('party-' + cust.id)],
+      can(secOf(o.kind), 'edit') && ['تكرار الطلبية لموسم جديد', 'repeat', () => duplicateOrder(o)],
+      ed && ['خيارات أخرى (إغلاق، إلغاء، أرشفة)', 'dots', () => orderMore(o)]] }));
   root.append(h('div', { class: 'hero col' },
     h('div', { class: 'row-g', style: { justifyContent: 'space-between' } },
       h('div', null, h('span', { class: 'hv num' }, fmt(t.delivered)), h('span', { class: 'hl', style: { marginInlineStart: '6px' } }, `مسلّم من ${fmt(t.ordered)}`)),
@@ -148,7 +152,7 @@ export function renderOrder(root, id) {
   if (otab.v === 'mats') root.append(matsView(o, c));
   if (o.notes && otab.v === 'pcs') root.append(h('div', { class: 'small muted', style: { margin: '14px 4px' } }, 'ملاحظات: ', o.notes));
 }
-function movePicker(o) {
+export function movePicker(o) {
   const sew = sewId();
   const fins = finishTypes().filter(f => (o.lines || []).some(l => (l.stages || []).includes(f.id)));
   const it = (label, k, st) => [label, MOVE_KIND[k].icon, () => moveForm(o, k, st)];
@@ -217,6 +221,11 @@ function matsView(o, c) {
       sub: [m.stock ? `مخزون ${fmt(m.stock)}` : null, m.external ? `خارجي ${fmt(m.external)}` : null, m.back ? `رجع ${fmt(m.back)}` : null, pieces && it?.cat === 'fabric' ? `${fmt(round(m.used / pieces))} للقطعة` : null].filter(Boolean).join(' · '),
       end: h('b', { class: 'num' }, `${fmt(m.used)} ${it?.unit || ''}`) });
   })), h('div', { class: 'small muted', style: { margin: '10px 4px' } }, `الرقم = المستهلك (المرسل − المرتجع). القطع المستلمة من الخياطة: ${fmt(pieces)}`));
+}
+// نسخ الطلبية بنفس القطع والمقاسات لموسم جديد
+function duplicateOrder(o) {
+  const lines = (o.lines || []).map(l => ({ ...JSON.parse(JSON.stringify(l)), id: uid().slice(0, 8) }));
+  return orderForm(o.kind, { customer_id: o.customer_id, season: defaultSeason(o.kind), notes: '', lines });
 }
 function orderMore(o) {
   const s = sheet({ title: 'خيارات الطلبية', small: true, body: h('div', { class: 'stack', style: { gap: '8px' } },
@@ -390,7 +399,7 @@ const qst = { st: 'open', q: '' };
 export function renderQuotes(root) {
   const ed = can('quotes', 'edit');
   const list = all('quotes').filter(q => !q.archived);
-  root.append(pageHead({ title: 'عروض الأسعار', actions: ed ? [btn('عرض جديد', 'plus', () => quoteForm(), 'primary')] : [] }));
+  root.append(pageHead({ title: 'عروض الأسعار', ic: 'quote', actions: ed ? [btn('عرض جديد', 'plus', () => quoteForm(), 'primary')] : [] }));
   const isOpen = q => ['مسودة', 'مرسل'].includes(quoteStatus(q)[0]);
   const grp = { open: isOpen, closed: q => !isOpen(q) };
   root.append(segTabs([['open', 'قيد المتابعة', list.filter(grp.open).length], ['closed', 'منتهية', list.filter(grp.closed).length]], qst.st, k => { qst.st = k; root.innerHTML = ''; renderQuotes(root); }));
@@ -426,7 +435,7 @@ export function quoteForm(q = {}) {
       lb.append(h('div', { class: 'lbox' },
         h('div', { class: 'lbox-h' }, h('span', { class: 'chip acc' }, String(i + 1)), h('b', null, pt ? lineLabel(l) : 'بند'), h('button', { type: 'button', class: 'icon-btn sm', onclick() { st.lines.splice(i, 1); draw(); } }, icon('trash'))),
         h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,200px),1fr))', gap: '10px' } },
-          field('نوع القطعة', ptCombo(st.kind, l.piece_type_id, v => { l.piece_type_id = v; l.config = null; draw(); })),
+          field('نوع القطعة', ptCombo(st.kind, l.piece_type_id, v => { l.piece_type_id = v; l.config = null; const np = get('piece_types', v); if (np?.price && !(+l.price)) l.price = np.price; draw(); })),
           field('اللون', colorCombo(l.color_id, v => (l.color_id = v)))),
         pt && (pt.configs || []).length ? field('التشكيلة', select([{ v: '', l: 'بدون' }, ...pt.configs.map(c => ({ v: c, l: c }))], l.config || '', v => (l.config = v || null))) : null,
         h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,130px),1fr))', gap: '10px' } },
@@ -472,7 +481,7 @@ export function renderQuote(root, id) {
     menu.push(['تعديل العرض', 'edit', () => quoteForm(q)]);
     if (!q.order_id) [['sent', 'تم إرسال العرض', 'send'], ['accepted', 'الزبون وافق', 'check'], ['rejected', 'الزبون رفض', 'x']].forEach(([k, t, ic]) => { if (q.status !== k) menu.push([t, ic, guard(async () => { await update('quotes', q.id, { status: k }); toast('تم'); })]); });
   }
-  root.append(pageHead({ title: partyName(q.customer_id), sub: `عرض سعر #${q.no} · ${q.kind === 'pro' ? 'مهني' : 'مدرسي'}`, actions: primary ? [primary] : [], menu }));
+  root.append(pageHead({ title: partyName(q.customer_id), sub: `عرض سعر #${q.no} · ${q.kind === 'pro' ? 'مهني' : 'مدرسي'}`, ic: 'quote', img: get('parties', q.customer_id)?.logo, actions: primary ? [primary] : [], menu }));
   root.append(h('div', { class: 'hero' },
     h('div', null, h('div', { class: 'hv num' }, fmt(quoteTotal(q))), h('div', { class: 'hl' }, 'المجموع الكلي')),
     h('div', { class: 'hs' }, chip(l, c), h('span', null, 'صالح لغاية ', fdate(addDays(q.date, +q.valid_days || 0))))));

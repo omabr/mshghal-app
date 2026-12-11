@@ -1,23 +1,138 @@
 // الرئيسية، المشاغل، التقارير، الإعدادات، البحث العام
-import { h, icon, sheet, field, input, numInput, select, seg, toast, ask, empty, chip, fmt, round, today, fdate, match, sumObj, sizesText, imageToDataURL, daysSince, addDays } from './core.js';
+import { h, icon, sheet, field, input, numInput, select, seg, toast, ask, empty, chip, fmt, round, today, fdate, match, sumObj, sizesText, imageToDataURL, daysSince, addDays, combo } from './core.js';
 import { S, all, active, get, update, upsertSettings, settings, fetchAudit, importAll, resetDemo, TABLES } from './db.js';
 import { ORDER_KIND, MOVE_KIND, KIND_LABEL, STOCK_KIND, SALE_STATUS, orderCalc, orderMoves, orderStatus, isLate, isDone, orderNo, orderMaterials, lineLabel, partyName, wsName, wtName, ptName, sewId, finishTypes, itemLabel, itemQty, itemRolls, isLow, lowItems, workshopCalc, piecesByStage, quoteTotal, quoteStatus, userName, colorName } from './logic.js';
-import { pageHead, btn, guard, can, isAdmin, go, docPreview, table, zero, exportXlsx, downloadBlob, PERM_SECTIONS, SECTIONS, segTabs, searchBox, row, avatar } from './ui.js';
+import { pageHead, btn, guard, can, isAdmin, go, docPreview, table, zero, exportXlsx, downloadBlob, PERM_SECTIONS, SECTIONS, segTabs, searchBox, row, avatar, menuSheet, contactBtns } from './ui.js';
+import { saleForm, purchaseForm } from './pages-inv.js';
 import { partyForm, partyCombo, itemCombo, workshopForm, wsCombo, pieceTypeForm, colorForm, sizeGroupForm, simpleNameForm, colorDot } from './forms.js';
-import { orderCard, moveDetail, orderForm, quoteForm } from './pages-orders.js';
+import { orderCard, moveDetail, orderForm, quoteForm, movePicker } from './pages-orders.js';
 
 
-// ===================== الرئيسية: أيقونات الأقسام =====================
-const TILE_DESC = { inventory: 'قماش وكلف وأثواب', sales: 'بيع للتجار', school: 'طلبيات المدارس', pro: 'طلبيات الجهات', quotes: 'للمدارس والجهات', workshops: 'خياطة وتطريز وطباعة', reports: 'وتصدير Excel', setup: 'البيانات والمستخدمين' };
+// ===================== الرئيسية =====================
+const TILE_DESC = { inventory: 'قماش وكلف وأثواب', sales: 'بيع للتجار', school: 'طلبيات المدارس', pro: 'طلبيات الجهات', quotes: 'للمدارس والجهات', workshops: 'خياطة، تطريز، طباعة', reports: 'وتصدير Excel', setup: 'البيانات والمستخدمين' };
 export function renderHome(root) {
   const name = (S.profile?.full_name || '').split(' ')[0];
   const hr = new Date().getHours();
-  root.append(h('div', { class: 'hello' },
-    h('div', { class: 'small muted' }, new Date().toLocaleDateString('ar-JO-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' })),
-    h('h1', null, (hr < 12 ? 'صباح الخير' : 'مساء الخير') + (name ? '، ' + name : ''))));
-  root.append(h('button', { class: 'search-pill', onclick: globalSearch }, icon('search'), 'ابحث عن صنف، طلبية، مدرسة، مشغل…'));
+  root.append(h('div', { class: 'home-hero' },
+    h('div', { class: 'd' }, new Date().toLocaleDateString('ar-JO-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' })),
+    h('h1', null, (hr < 12 ? 'صباح الخير' : 'مساء الخير') + (name ? '، ' + name : '')),
+    h('button', { class: 'search-pill', onclick: globalSearch }, icon('search'), 'ابحث عن صنف، طلبية، مدرسة، مشغل…')));
+  const qa = [
+    ['school', 'تسجيل حركة', 'bolt', 'sch', quickMove, () => can('school', 'edit') || can('pro', 'edit')],
+    ['sales', 'بيع جديد', 'cart', 'sal', () => saleForm(), () => can('sales', 'edit')],
+    ['inventory', 'وارد للمخزون', 'inbox', 'inv', () => purchaseForm(), () => can('inventory', 'edit')],
+    ['quotes', 'عرض سعر', 'quote', 'quo', () => quoteForm(), () => can('quotes', 'edit')],
+  ].filter(x => x[5]());
+  if (qa.length) root.append(h('div', { class: 'qa', style: { gridTemplateColumns: `repeat(${qa.length},minmax(0,1fr))` } }, qa.map(([, l, ic, sec, fn]) => h('button', { 'data-sec': sec, onclick: fn }, h('span', { class: 'qi' }, icon(ic)), l))));
+  const ob = onboarding(); if (ob) root.append(ob);
+  root.append(h('div', { class: 'sec-t' }, h('h2', null, 'الأقسام')));
   root.append(h('div', { class: 'tiles' }, SECTIONS.filter(s => s.k !== 'home' && can(s.k)).map(s =>
     h('a', { class: 'tile', href: '#' + s.k, 'data-sec': s.sec }, h('div', { class: 'ti' }, icon(s.icon)), h('div', null, h('b', null, s.label), h('span', { class: 'd' }, TILE_DESC[s.k] || ''))))));
+}
+// خطوات البداية لحساب جديد
+const OB_KEY = 'ghurza_ob_hide';
+function onboarding() {
+  try { if (localStorage.getItem(OB_KEY)) return null; } catch { /* */ }
+  if (!isAdmin()) return null;
+  const st = settings();
+  const steps = [
+    ['اسم المنشأة والشعار', !!st.name && !['اسم المنشأة', 'اسم منشأتك'].includes(st.name), () => go('setup-company')],
+    ['أضف المشاغل', active('workshops').length > 0, () => workshopForm()],
+    ['أضف المدارس والجهات', active('parties').some(p => p.kind === 'school' || p.kind === 'org'), () => go('setup-school')],
+    ['أضف أصناف المخزون', active('items').length > 0, () => go('inventory')],
+    ['افتح أول طلبية', all('orders').length > 0, () => orderForm('school')],
+  ];
+  const done = steps.filter(x => x[1]).length;
+  if (done === steps.length) return null;
+  const pct = done / steps.length, C = 2 * Math.PI * 19;
+  const ring = h('div', { class: 'ring', html: `<svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="19" fill="none" stroke="#EDEAE3" stroke-width="5"/><circle cx="23" cy="23" r="19" fill="none" stroke="#0F6E6A" stroke-width="5" stroke-linecap="round" stroke-dasharray="${C * pct} ${C}" transform="rotate(-90 23 23)"/><text x="23" y="27" text-anchor="middle" font-size="12" font-weight="600" fill="#17202A">${done}/${steps.length}</text></svg>` });
+  return h('div', { class: 'start' },
+    h('div', { class: 'start-h' }, ring, h('div', { class: 'sp' }, h('b', null, 'خلّينا نجهّز التطبيق'), h('span', null, 'خطوات بسيطة وبتبلش شغلك')),
+      h('button', { class: 'icon-btn sm', 'aria-label': 'إخفاء', title: 'إخفاء', onclick(e) { try { localStorage.setItem(OB_KEY, '1'); } catch { /* */ } e.currentTarget.closest('.start').remove(); } }, icon('x'))),
+    steps.map(([l, ok, fn]) => h('button', { class: 'step' + (ok ? ' done' : ''), onclick: ok ? null : fn }, h('span', { class: 'ck' }, ok ? icon('check') : null), h('span', { class: 'sp' }, l), ok ? null : icon('chevL', 'go'))));
+}
+// إضافة سريعة (زر +)
+export function quickAdd() {
+  menuSheet('إضافة سريعة', null, [
+    ['الطلبيات', [can('school', 'edit') || can('pro', 'edit') ? ['تسجيل حركة على طلبية', 'bolt', quickMove] : null,
+      can('school', 'edit') ? ['طلبية مدرسية جديدة', 'school', () => orderForm('school')] : null,
+      can('pro', 'edit') ? ['طلبية مهنية جديدة', 'brief', () => orderForm('pro')] : null].filter(Boolean)],
+    ['المخزون والمبيعات', [can('sales', 'edit') ? ['بيع لتاجر', 'cart', () => saleForm()] : null,
+      can('inventory', 'edit') ? ['وارد / شراء للمخزون', 'inbox', () => purchaseForm()] : null].filter(Boolean)],
+    ['غير ذلك', [can('quotes', 'edit') ? ['عرض سعر', 'quote', () => quoteForm()] : null,
+      can('workshops', 'edit') ? ['مشغل جديد', 'scissors', () => workshopForm()] : null].filter(Boolean)],
+  ]);
+}
+// اختيار طلبية ثم نوع الحركة
+export function quickMove() {
+  const open = all('orders').filter(o => !o.archived && !isDone(o) && can(o.kind === 'pro' ? 'pro' : 'school', 'edit'));
+  if (!open.length) { toast('ما في طلبيات مفتوحة. افتح طلبية أولاً', 'warn'); return; }
+  const s = sheet({ title: 'على أي طلبية؟', small: true, body: h('div', { class: 'stack' },
+    combo({ placeholder: 'ابحث باسم المدرسة أو الجهة أو الرقم…', autofocus: true,
+      options: () => open.map(o => ({ id: o.id, label: partyName(o.customer_id), sub: `${orderNo(o)} · ${o.kind === 'pro' ? 'مهني' : 'مدرسي'} · ${orderStatus(o)[0]}` })),
+      onChange: id => { if (id) { s.close(); setTimeout(() => movePicker(get('orders', id)), 200); } } }),
+    h('div', { class: 'card list' }, open.slice(0, 8).map(o => row({ onclick() { s.close(); setTimeout(() => movePicker(o), 200); }, av: avatar(o.kind === 'pro' ? 'brief' : 'school'), title: partyName(o.customer_id), sub: `${orderNo(o)} · ${orderStatus(o)[0]}` })))) });
+}
+
+// ===================== التنبيهات =====================
+export function computeAlerts() {
+  const out = [];
+  const t = today(), soon = addDays(t, 3);
+  for (const o of all('orders')) {
+    if (o.archived || isDone(o) || !can(o.kind === 'pro' ? 'pro' : 'school')) continue;
+    if (isLate(o)) out.push(['bad', 'clock', 'طلبية متأخرة', `${partyName(o.customer_id)} · ${orderNo(o)} · متأخرة ${daysSince(o.due)} يوم`, '#order-' + o.id]);
+    else if (o.due && o.due <= soon) out.push(['warn', 'calendar', 'موعد تسليم قريب', `${partyName(o.customer_id)} · ${orderNo(o)} · ${fdate(o.due)}`, '#order-' + o.id]);
+  }
+  if (can('workshops')) for (const w of active('workshops')) {
+    const c = workshopCalc(w.id); const st = c.pieces.filter(p => p.stale);
+    if (st.length) out.push(['warn', 'scissors', 'قطع طوّلت عند مشغل', `${w.name} · ${fmt(st.reduce((a, p) => a + p.n, 0))} قطعة من ${Math.max(...st.map(p => p.days))} يوم`, '#workshop-' + w.id]);
+  }
+  if (can('inventory')) for (const i of lowItems()) out.push(['warn', 'alert', 'صنف قرب يخلص', `${itemLabel(i)} · باقي ${fmt(itemQty(i.id))} ${i.unit || ''}`, '#item-' + i.id]);
+  if (can('quotes')) for (const q of all('quotes')) if (!q.archived && q.status === 'sent' && daysSince(q.date) >= 5 && quoteStatus(q)[0] === 'مرسل') out.push(['info', 'quote', 'تابع عرض السعر', `${partyName(q.customer_id)} · عرض #${q.no} من ${daysSince(q.date)} يوم`, '#quote-' + q.id]);
+  if (can('sales')) for (const x of all('sales')) if (!x.archived && x.status === 'draft') out.push(['info', 'cart', 'بيع مسودة', `${partyName(x.trader_id)} · #${x.no}`, '#sale-' + x.id]);
+  if (isAdmin() && S.mode === 'cloud') { const n = all('profiles').filter(p => !p.active).length; if (n) out.push(['info', 'users', 'موظفين بانتظار التفعيل', `${n} حساب`, '#setup-users']); }
+  return out;
+}
+export function alertsSheet() {
+  const list = computeAlerts();
+  const col = { bad: ['var(--bad)', 'var(--bad-bg)'], warn: ['var(--warn)', 'var(--warn-bg)'], info: ['var(--c-rep)', 'var(--c-rep-bg)'] };
+  const s = sheet({ title: 'التنبيهات', small: true, body: list.length
+    ? h('div', { class: 'card', style: { overflow: 'hidden' } }, list.map(([lv, ic, t, d, href]) => h('a', { class: 'al-i', href, onclick: () => s.close() },
+      h('span', { class: 'ad', style: { color: col[lv][0], background: col[lv][1] } }, icon(ic)), h('div', null, h('b', null, t), h('span', null, d)))))
+    : empty('check', 'كل إشي تمام', 'ما في إشي بحاجة انتباهك هلأ') });
+}
+
+// ===================== صفحة الزبون / التاجر / المورد =====================
+const ptab = { v: 'orders' };
+export function renderParty(root, id) {
+  const p = get('parties', id);
+  if (!p) { root.append(empty('users', 'غير موجود', null)); return; }
+  const isCust = p.kind === 'school' || p.kind === 'org';
+  const ed = can('setup', 'edit') || can(p.kind === 'org' ? 'pro' : p.kind === 'school' ? 'school' : p.kind === 'trader' ? 'sales' : 'inventory', 'edit');
+  const orders = all('orders').filter(o => o.customer_id === id && !o.archived);
+  const quotes = all('quotes').filter(q => q.customer_id === id && !q.archived);
+  const sales = all('sales').filter(x => x.trader_id === id && !x.archived);
+  const kind = p.kind === 'org' ? 'pro' : 'school';
+  root.append(pageHead({ title: p.name, sub: [KIND_LABEL[p.kind], p.contact, p.address].filter(Boolean).join(' · '), img: p.logo, ic: p.kind === 'school' ? 'school' : p.kind === 'org' ? 'brief' : p.kind === 'trader' ? 'cart' : 'truck',
+    actions: isCust && can(kind, 'edit') ? [btn('طلبية جديدة', 'plus', () => orderForm(kind, { customer_id: id }), 'primary')] : p.kind === 'trader' && can('sales', 'edit') ? [btn('بيع جديد', 'plus', () => saleForm({ trader_id: id }), 'primary')] : [],
+    menu: [ed && ['تعديل البيانات', 'edit', () => partyForm(p.kind, p)], isCust && can('quotes', 'edit') && ['عرض سعر جديد', 'quote', () => quoteForm({ kind, customer_id: id })], ed && [p.archived ? 'إرجاع من الأرشيف' : 'أرشفة', 'archive', guard(async () => { await update('parties', id, { archived: !p.archived }); toast('تم'); })]] }));
+  const c = contactBtns(p.phone); if (c) root.append(c);
+  if (isCust) {
+    const open = orders.filter(o => !isDone(o));
+    const tot = orders.reduce((a, o) => { const t = orderCalc(o).tot; a.o += t.ordered; a.d += t.delivered; return a; }, { o: 0, d: 0 });
+    root.append(h('div', { class: 'hero' },
+      h('div', null, h('div', { class: 'hv num' }, fmt(open.length)), h('div', { class: 'hl' }, 'طلبية مفتوحة')),
+      h('div', { class: 'hs' }, h('span', null, 'سلّمنا ', h('b', { class: 'num' }, fmt(tot.d)), ' من ', h('b', { class: 'num' }, fmt(tot.o)), ' قطعة'), h('span', null, `${orders.length} طلبية · ${quotes.length} عرض سعر`))));
+    root.append(segTabs([['orders', 'الطلبيات', orders.length], ['quotes', 'عروض الأسعار', quotes.length]], ptab.v === 'quotes' ? 'quotes' : 'orders', k => { ptab.v = k; root.innerHTML = ''; renderParty(root, id); }));
+    if (ptab.v !== 'quotes') root.append(orders.length ? h('div', { class: 'grid g2' }, orders.sort((a, b) => b.no - a.no).map(orderCard)) : h('div', { class: 'card' }, empty('box', 'ما في طلبيات لسا', null)));
+    else root.append(quotes.length ? h('div', { class: 'card list' }, quotes.sort((a, b) => b.no - a.no).map(q => row({ href: '#quote-' + q.id, av: avatar('quote'), title: `عرض #${q.no}`, sub: `${fdate(q.date)} · ${fmt(quoteTotal(q))}`, end: chip(...quoteStatus(q)) }))) : h('div', { class: 'card' }, empty('quote', 'ما في عروض أسعار', null)));
+  } else if (p.kind === 'trader') {
+    root.append(sales.length ? h('div', { class: 'card list' }, sales.sort((a, b) => b.no - a.no).map(x => row({ href: '#sale-' + x.id, av: avatar('cart'), title: `بيع #${x.no}`, sub: `${fdate(x.date)} · ${(x.lines || []).map(l => itemLabel(l.item_id)).join('، ')}`, end: chip(...(SALE_STATUS[x.status] || SALE_STATUS.draft)) }))) : h('div', { class: 'card' }, empty('cart', 'ما في مبيعات لهذا التاجر', null)));
+  } else {
+    const rolls = all('rolls').filter(r => r.supplier_id === id).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    root.append(rolls.length ? h('div', { class: 'card list' }, rolls.slice(0, 100).map(r => row({ href: '#item-' + r.item_id, av: avatar('roll'), title: itemLabel(r.item_id), sub: `ثوب #${r.code} · ${fdate(r.date)}`, end: h('b', { class: 'num' }, fmt(r.qty)) }))) : h('div', { class: 'card' }, empty('truck', 'ما في مشتريات مسجّلة منه', null)));
+  }
+  if (p.notes) root.append(h('div', { class: 'small muted', style: { margin: '14px 4px' } }, 'ملاحظات: ', p.notes));
 }
 
 // ===================== المشاغل =====================
@@ -26,7 +141,7 @@ export function renderWorkshops(root) {
   const ed = can('workshops', 'edit');
   const list = active('workshops');
   const types = active('workshop_types');
-  root.append(pageHead({ title: 'المشاغل', actions: ed ? [btn('مشغل جديد', 'plus', () => workshopForm(), 'primary')] : [] }));
+  root.append(pageHead({ title: 'المشاغل', ic: 'scissors', actions: ed ? [btn('مشغل جديد', 'plus', () => workshopForm(), 'primary')] : [] }));
   root.append(segTabs([['all', 'الكل'], ...types.map(t => [t.id, t.name])], wst.t, k => { wst.t = k; root.innerHTML = ''; renderWorkshops(root); }));
   root.append(h('div', { class: 'toolbar' }, searchBox(wst.q, 'ابحث عن مشغل…', v => { wst.q = v; draw(); })));
   const box = h('div'); root.append(box);
@@ -54,8 +169,9 @@ export function renderWorkshop(root, id) {
     rows: c.pieces.map(p => [`${orderNo(p.order)} · ${partyName(p.order.customer_id)}`, p.line ? lineLabel(p.line) : '—', wtName(p.stage), sizesText(p.sizes), fmt(p.n), fdate(p.since)]),
     foot: ['', '', '', 'المجموع', fmt(c.outNow), ''], sigs: ['توقيع المشغل', 'توقيعنا'] });
   root.append(pageHead({ title: w.name, sub: (w.types || []).map(wtName).join(' · '),
-    actions: w.phone ? [h('a', { class: 'btn soft', href: 'tel:' + w.phone }, icon('phone'), h('span', { class: 'num' }, w.phone))] : [],
+    ic: 'scissors',
     menu: [['كشف الكميات', 'printer', () => docPreview(statementDoc())], ed && ['تعديل المشغل', 'edit', () => workshopForm(w)], ed && [w.archived ? 'إرجاع من الأرشيف' : 'أرشفة', 'archive', guard(async () => { await update('workshops', id, { archived: !w.archived }); toast('تم'); })]] }));
+  const cb = contactBtns(w.phone); if (cb) root.append(cb);
   const sewRem = c.sewOrders.reduce((a, x) => a + x.remaining, 0);
   root.append(h('div', { class: 'hero' },
     h('div', null, h('div', { class: 'hv num' }, fmt(c.outNow + sewRem)), h('div', { class: 'hl' }, 'قطعة عنده الآن')),
@@ -91,7 +207,7 @@ const REPORTS = [
 const rp = { k: 'stock', from: addDays(today(), -30), to: today(), item: null, party: null, pkind: 'school', ws: null, cat: '' };
 export function renderReports(root, id) {
   if (!REPORTS.some(r => r[0] === id)) {
-    root.append(pageHead({ title: 'التقارير' }));
+    root.append(pageHead({ title: 'التقارير', ic: 'chart' }));
     root.append(h('div', { class: 'tiles sm' }, REPORTS.map(([k, l, ic, sec, d]) => h('a', { class: 'tile', href: '#reports-' + k, 'data-sec': sec }, h('div', { class: 'ti' }, icon(ic)), h('div', null, h('b', null, l), h('span', { class: 'd' }, d))))));
     return;
   }
@@ -192,7 +308,7 @@ export function renderSetup(root, id) {
   const ed = can('setup', 'edit');
   const cur = SETUP.find(x => x[0] === id);
   if (!cur) {
-    root.append(pageHead({ title: 'الإعدادات' }));
+    root.append(pageHead({ title: 'الإعدادات', ic: 'sliders' }));
     root.append(h('div', { class: 'tiles sm' }, SETUP.map(([k, l, ic, sec, d]) => h('a', { class: 'tile', href: '#setup-' + k, 'data-sec': sec }, h('div', { class: 'ti' }, icon(ic)), h('div', null, h('b', null, l), h('span', { class: 'd' }, d))))));
     return;
   }
@@ -224,10 +340,10 @@ export function renderSetup(root, id) {
     const draw = () => {
       lb.innerHTML = '';
       const rows = all('parties').filter(p => p.kind === stp.pk && (!stp.q || match(p.name + ' ' + (p.contact || '') + ' ' + (p.phone || ''), stp.q))).sort((a, b) => a.archived - b.archived || a.name.localeCompare(b.name, 'ar'));
-      lb.append(rows.length ? h('div', { class: 'card list' }, rows.map(p => h('div', { class: 'li', style: { opacity: p.archived ? '.55' : '1' } },
+      lb.append(rows.length ? h('div', { class: 'card list' }, rows.map(p => h('a', { class: 'li', href: '#party-' + p.id, style: { opacity: p.archived ? '.55' : '1' } },
         h('div', { class: 'av' }, p.logo ? h('img', { src: p.logo, alt: '' }) : icon(p.kind === 'school' ? 'school' : p.kind === 'org' ? 'brief' : p.kind === 'trader' ? 'cart' : 'truck')),
         h('div', { class: 'lt' }, h('b', null, p.name, p.archived ? ' (مؤرشف)' : ''), h('span', null, [p.contact, p.phone, p.address].filter(Boolean).join(' · ') || '—')),
-        ed ? h('div', { class: 'row-g' }, h('button', { class: 'icon-btn sm', 'aria-label': 'تعديل', onclick: () => partyForm(p.kind, p) }, icon('edit')), h('button', { class: 'icon-btn sm', 'aria-label': 'أرشفة', title: p.archived ? 'إرجاع' : 'أرشفة', onclick: guard(async () => { await update('parties', p.id, { archived: !p.archived }); toast('تم'); }) }, icon('archive'))) : null))) : h('div', { class: 'card' }, empty('users', 'ما في بيانات', null)));
+        icon('chevL', 'go')))) : h('div', { class: 'card' }, empty('users', 'ما في بيانات', null, ed ? btn('إضافة', 'plus', () => partyForm(stp.pk), 'primary') : null)));
     };
     draw();
   } else if (t === 'ws') {
@@ -326,7 +442,7 @@ export function globalSearch() {
     groups.forEach(([t, rows]) => res.append(h('div', null, h('div', { class: 'small muted b', style: { margin: '4px 4px 6px' } }, t),
       h('div', { class: 'card list' }, rows.map(([a, b, href, ic]) => h('button', { class: 'li', onclick: () => go2(href) }, h('div', { class: 'av' }, icon(ic)), h('div', { class: 'lt' }, h('b', null, a), h('span', null, b))))))));
     if (parties.length) res.append(h('div', null, h('div', { class: 'small muted b', style: { margin: '4px 4px 6px' } }, 'الزبائن والموردين'),
-      h('div', { class: 'card list' }, parties.map(p => h('button', { class: 'li', onclick() { s.close(); stp.pk = p.kind; stp.q = p.name; location.hash = 'setup-' + p.kind; } }, h('div', { class: 'av' }, icon('users')), h('div', { class: 'lt' }, h('b', null, p.name), h('span', null, KIND_LABEL[p.kind])))))));
+      h('div', { class: 'card list' }, parties.map(p => h('button', { class: 'li', onclick() { s.close(); location.hash = 'party-' + p.id; } }, h('div', { class: 'av' }, icon('users')), h('div', { class: 'lt' }, h('b', null, p.name), h('span', null, KIND_LABEL[p.kind])))))));
   };
   inp.addEventListener('input', run);
   run();

@@ -146,7 +146,7 @@ export function renderInventory(root) {
   const items = active('items');
   const fab = items.filter(i => i.cat === 'fabric'), acc = items.filter(i => i.cat === 'acc');
   const ed = can('inventory', 'edit');
-  root.append(pageHead({ title: 'المخزون', actions: ed ? [btn('إضافة', 'plus', () => menuSheet('إضافة للمخزون', [
+  root.append(pageHead({ title: 'المخزون', ic: 'box', actions: ed ? [btn('إضافة', 'plus', () => menuSheet('إضافة للمخزون', [
     ['وارد / شراء (أثواب أو كلف)', 'inbox', () => purchaseForm()],
     ['صنف جديد', 'tag', guard(async () => { const id = await itemForm({}, { cat: inv.tab === 'acc' ? 'acc' : 'fabric' }); if (id) go('item-' + id); })],
     ['جرد صنف', 'layers', () => pickItem('جرد صنف', adjustForm)],
@@ -321,7 +321,7 @@ const sal = { st: 'open', q: '' };
 export function renderSales(root) {
   const ed = can('sales', 'edit');
   const list = all('sales').filter(s => !s.archived);
-  root.append(pageHead({ title: 'المبيعات', actions: ed ? [btn('بيع جديد', 'plus', () => saleForm(), 'primary')] : [] }));
+  root.append(pageHead({ title: 'المبيعات', ic: 'cart', actions: ed ? [btn('بيع جديد', 'plus', () => saleForm(), 'primary')] : [] }));
   const grp = { open: s => ['draft', 'confirmed'].includes(s.status), done: s => s.status === 'delivered', all: () => true };
   root.append(segTabs([['open', 'مفتوحة', list.filter(grp.open).length], ['done', 'مسلّمة', list.filter(grp.done).length], ['all', 'الكل', list.length]], sal.st, k => { sal.st = k; root.innerHTML = ''; renderSales(root); }));
   root.append(h('div', { class: 'toolbar' }, searchBox(sal.q, 'ابحث باسم التاجر أو الرقم…', v => { sal.q = v; draw(); })));

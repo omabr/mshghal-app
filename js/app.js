@@ -1,10 +1,10 @@
 // تشغيل التطبيق: الدخول، الهيكل، التنقل
 import { h, icon, toast, field, input, $ } from './core.js';
 import { S, connect, loadAll, loadProfile, signIn, signUp, signOut, settings, get } from './db.js';
-import { SECTIONS, can, framed, menuSheet } from './ui.js';
+import { SECTIONS, can, framed, menuSheet, brandEl } from './ui.js';
 import { renderInventory, renderItem, renderSales, renderSale } from './pages-inv.js';
 import { renderOrders, renderOrder, renderQuotes, renderQuote } from './pages-orders.js';
-import { renderHome, renderWorkshops, renderWorkshop, renderReports, renderSetup, globalSearch } from './pages-misc.js';
+import { renderHome, renderWorkshops, renderWorkshop, renderReports, renderSetup, globalSearch, renderParty, quickAdd, computeAlerts, alertsSheet } from './pages-misc.js';
 
 const ROUTES = {
   home: { sec: 'home', perm: null, r: renderHome },
@@ -21,6 +21,7 @@ const ROUTES = {
   workshop: { sec: 'wsh', perm: 'workshops', r: renderWorkshop, up: ['workshops', 'المشاغل'] },
   reports: { sec: 'rep', perm: 'reports', r: renderReports },
   setup: { sec: 'set', perm: 'setup', r: renderSetup },
+  party: { sec: 'set', perm: null, r: renderParty },
 };
 function parse() {
   const raw = decodeURIComponent(location.hash.slice(1)) || 'home';
@@ -32,23 +33,33 @@ function upOf(name, id) {
   if (name === 'home') return null;
   if (name === 'order') { const o = get('orders', id); return o?.kind === 'pro' ? ['pro', 'الزي المهني'] : ['school', 'الزي المدرسي']; }
   if ((name === 'reports' || name === 'setup') && id) return [name, name === 'reports' ? 'التقارير' : 'الإعدادات'];
+  if (name === 'party') { const k = get('parties', id)?.kind; return { school: ['school', 'الزي المدرسي'], org: ['pro', 'الزي المهني'], trader: ['sales', 'المبيعات'], supplier: ['inventory', 'المخزون'] }[k] || ['home', 'الرئيسية']; }
   return ROUTES[name].up || ['home', 'الرئيسية'];
 }
 
-let shell, view, topL, lastKey = '';
-function brandLogo() { const st = settings(); return h('div', { class: 'logo-sq' }, st.logo ? h('img', { src: st.logo, alt: '' }) : icon('scissors')); }
+let shell, view, topL, bell, side, tabbar, lastKey = '';
+const PARTY_SEC = { school: 'sch', org: 'pro', trader: 'sal', supplier: 'inv' };
 function buildShell() {
   document.getElementById('boot')?.remove();
   const app = document.getElementById('app');
   app.innerHTML = '';
   view = h('main', { class: 'view', id: 'view' });
   topL = h('div', { class: 'top-l' });
-  const top = h('header', { class: 'top' }, topL,
-    h('button', { class: 'icon-btn round', 'aria-label': 'بحث', title: 'بحث', onclick: globalSearch }, icon('search')),
-    h('button', { class: 'icon-btn round', 'aria-label': 'الحساب', title: 'الحساب', onclick: userMenu }, icon('user')));
-  shell = h('div', { class: 'shell' },
-    S.mode === 'demo' ? h('div', { class: 'demo-bar' }, 'نسخة تجريبية — البيانات على هذا الجهاز بس') : null,
-    top, view);
+  bell = h('button', { class: 'icon-btn round', 'aria-label': 'التنبيهات', title: 'التنبيهات', onclick: alertsSheet }, icon('bell'));
+  const top = h('header', { class: 'top' }, h('div', { class: 'top-in' }, topL,
+    h('button', { class: 'icon-btn round', 'aria-label': 'بحث', title: 'بحث', onclick: globalSearch }, icon('search')), bell,
+    h('button', { class: 'icon-btn round', 'aria-label': 'الحساب', title: 'الحساب', onclick: userMenu }, icon('user'))));
+  side = h('aside', { class: 'side' }, brandEl(true),
+    h('button', { class: 'btn primary block new', onclick: quickAdd }, icon('plus'), 'إضافة سريعة'),
+    SECTIONS.filter(s => s.k === 'home' || can(s.k)).map(s => h('a', { class: 'nav-a', href: '#' + s.k, 'data-k': s.k, 'data-sec': s.sec }, h('span', { class: 'ni' }, icon(s.icon)), s.label)),
+    h('div', { class: 'foot' }, h('button', { class: 'nav-a', style: { width: '100%', border: 0, background: 'none' }, onclick: userMenu }, h('span', { class: 'ni' }, icon('user')), S.profile?.full_name || S.user?.email || '')));
+  const tb = [['home', 'الرئيسية', 'home'], ['school', 'المدرسي', 'school'], ['+', '', 'plus'], ['pro', 'المهني', 'brief'], ['inventory', 'المخزون', 'box']];
+  tabbar = h('nav', { class: 'tabbar' }, tb.map(([k, l, ic]) => k === '+'
+    ? h('a', { class: 'plus', href: 'javascript:void 0', 'aria-label': 'إضافة سريعة', onclick(e) { e.preventDefault(); quickAdd(); } }, h('span', { class: 'pb' }, icon('plus')))
+    : (k === 'home' || can(k)) ? h('a', { href: '#' + k, 'data-k': k }, icon(ic), l) : h('span')));
+  shell = h('div', { class: 'shell' }, side,
+    h('div', { class: 'main' }, S.mode === 'demo' ? h('div', { class: 'demo-bar' }, 'نسخة تجريبية — البيانات على هذا الجهاز بس') : null, top, view),
+    tabbar);
   app.append(shell);
 }
 function userMenu() {
@@ -62,8 +73,11 @@ function userMenu() {
 function drawTop(name, id) {
   topL.innerHTML = '';
   const up = upOf(name, id);
-  if (!up) topL.append(h('a', { class: 'brand-m', href: '#home' }, brandLogo(), h('span', { class: 't' }, settings().name || 'إدارة المشغل')));
+  if (!up) topL.append(h('a', { href: '#home', class: 'top-brand' }, brandEl(false)));
   else topL.append(h('a', { class: 'back-btn', href: '#' + up[0] }, icon('chevR'), h('span', null, up[1])));
+  const n = computeAlerts().length;
+  bell.querySelector('.badge')?.remove();
+  if (n) bell.append(h('span', { class: 'badge num' }, n > 99 ? '99+' : String(n)));
 }
 
 function render(force) {
@@ -75,7 +89,10 @@ function render(force) {
   const y = window.scrollY;
   let sec = R.sec;
   if (name === 'order') sec = get('orders', id)?.kind === 'pro' ? 'pro' : 'sch';
+  if (name === 'party') sec = PARTY_SEC[get('parties', id)?.kind] || 'set';
   shell.dataset.sec = sec;
+  const navK = name === 'order' ? (get('orders', id)?.kind || 'school') : ({ item: 'inventory', sale: 'sales', quote: 'quotes', workshop: 'workshops', party: { school: 'school', org: 'pro', trader: 'sales', supplier: 'inventory' }[get('parties', id)?.kind] }[name] || name);
+  shell.querySelectorAll('[data-k]').forEach(a => a.classList.toggle('on', a.dataset.k === navK));
   drawTop(name, id);
   view.innerHTML = '';
   const perm = name === 'order' ? (get('orders', id)?.kind === 'pro' ? 'pro' : 'school') : R.perm;
@@ -86,7 +103,7 @@ function render(force) {
   lastKey = key;
   if (sameRoute && !force) window.scrollTo(0, y); else window.scrollTo(0, 0);
   const t = SECTIONS.find(s => s.k === name)?.label;
-  document.title = (t ? t + ' · ' : '') + (settings().name || 'إدارة المشغل');
+  document.title = (t && name !== 'home' ? t + ' · ' : '') + 'غُرزة';
 }
 let pending = false;
 function scheduleRender() { if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; render(); }); }
@@ -117,8 +134,8 @@ function authScreen(msg) {
       } catch (ex) { err.textContent = ex.message; err.hidden = false; } finally { go.disabled = false; }
     } },
       mode === 'up' ? field('الاسم', name) : null, field('الإيميل', email), field('كلمة السر', pass), err, go);
-    card.append(h('div', { class: 'boot-logo' }, icon('scissors')), h('h1', null, settings().name && settings().name !== 'اسم المنشأة' ? settings().name : 'إدارة المشغل'),
-      h('p', null, mode === 'in' ? 'سجّل دخول لتكمل شغلك' : 'حساب جديد — بيحتاج تفعيل من المدير'),
+    card.append(h('img', { class: 'logo', src: 'icon.svg', alt: '' }), h('h1', null, 'غُرزة'),
+      h('p', null, mode === 'in' ? 'أهلاً فيك، سجّل دخول لتكمل شغلك' : 'حساب جديد — بيحتاج تفعيل من المدير'),
       note || msg ? h('div', { class: 'alert info', style: { marginBottom: '14px' } }, icon('info'), note || msg) : null, form,
       h('div', { style: { textAlign: 'center', marginTop: '14px' } }, h('button', { class: 'btn ghost sm', type: 'button', onclick() { mode = mode === 'in' ? 'up' : 'in'; draw(); } }, mode === 'in' ? 'ما عندك حساب؟ سجّل' : 'عندك حساب؟ ادخل')));
   };

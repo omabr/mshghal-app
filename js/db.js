@@ -246,6 +246,8 @@ function seed() {
   pt('pt6', 'بولو', 'school', 'sg-kids'); pt('pt7', 'بولو كم طويل', 'school', 'sg-kids'); pt('pt8', 'مريول', 'school', 'sg-kids');
   pt('pt9', 'مريول شرعي', 'school', 'sg-kids'); pt('pt10', 'قميص', 'both', 'sg-kids'); pt('pt11', 'تنورة', 'school', 'sg-kids');
   pt('pt12', 'روب طبي', 'pro', 'sg-adult'); pt('pt13', 'بدلة عمل', 'pro', 'sg-adult', ['قطعتين', 'أفرهول']);
+  const PR = { pt1: 6, pt2: 9, pt3: 14, pt4: 13, pt5: 12, pt6: 4.5, pt7: 5.5, pt8: 7, pt9: 9, pt10: 5, pt11: 6, pt12: 11, pt13: 18 };
+  d.piece_types.forEach(p => (p.price = PR[p.id] ?? null));
 
   // ---- طلبية مدرسية جارية ----
   const o1 = add('orders', { no: 1, kind: 'school', customer_id: 'p-s1', season: '2026/2027', date: day(-25), due: day(8), status: 'open', notes: 'التسليم على دفعتين', quote_id: null, lines: [

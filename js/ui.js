@@ -25,10 +25,10 @@ export const isAdmin = () => S.profile?.role === 'admin';
 export const go = hash => { location.hash = hash; };
 export const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
 
-export function pageHead({ title, sub, actions = [], menu }) {
+export function pageHead({ title, sub, actions = [], menu, ic, img }) {
   const m = (menu || []).filter(Boolean);
   return h('div', { class: 'ph' },
-    h('div', { class: 'ph-t' }, h('h1', null, title), sub ? h('div', { class: 'sub' }, sub) : null),
+    h('div', { class: 'ph-t' }, ic || img ? h('div', { class: 'pi' }, img ? h('img', { src: img, alt: '' }) : icon(ic)) : null, h('div', null, h('h1', null, title), sub ? h('div', { class: 'sub' }, sub) : null)),
     h('div', { class: 'acts' }, actions, m.length ? h('button', { class: 'icon-btn round', 'aria-label': 'خيارات', title: 'خيارات', onclick: () => menuSheet('خيارات', m) }, icon('dots')) : null));
 }
 // قائمة خيارات منزلقة: items = [label, icon, fn, cls]
@@ -53,6 +53,24 @@ export function row({ href, onclick, av, title, sub, end, dim }) {
 }
 export function avatar(ic, color, bg, img) {
   return h('div', { class: 'av', style: color ? { color, background: bg || 'var(--line2)' } : null }, img ? h('img', { src: img, alt: '' }) : icon(ic));
+}
+export function brandEl(full) {
+  const st = settings();
+  const biz = st.name && st.name !== 'اسم المنشأة' && st.name !== 'اسم منشأتك' ? st.name : 'من الثوب للتسليم';
+  return h('div', { class: 'brand' }, h('img', { class: 'logo', src: 'icon.svg', alt: '' }), h('div', { class: 'wm' }, h('b', null, 'غُرزة'), h('small', null, biz)));
+}
+// رقم واتساب أردني بصيغة دولية
+export function waNum(phone) {
+  let d = String(phone || '').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('0')) d = '962' + d.slice(1);
+  return d;
+}
+export function contactBtns(phone) {
+  if (!phone) return null;
+  return h('div', { class: 'contact' },
+    h('a', { class: 'btn ghost sm', href: 'tel:' + phone }, icon('phone'), h('span', { class: 'num' }, phone)),
+    h('a', { class: 'btn wa sm', href: 'https://wa.me/' + waNum(phone), target: '_blank', rel: 'noopener' }, icon('whats'), 'واتساب'));
 }
 export function btn(label, ic, onclick, cls = 'ghost') {
   return h('button', { class: 'btn ' + cls, type: 'button', onclick }, ic ? icon(ic) : null, label);

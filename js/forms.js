@@ -126,15 +126,17 @@ export function pieceTypeForm(pt = {}, preset = {}) {
     cfgBox.append(h('div', { class: 'row-g' }, h('div', { class: 'sp' }, newCfg), h('button', { class: 'btn soft', type: 'button', onclick() { const v = newCfg.value.trim(); if (v && !st.configs.includes(v)) { st.configs.push(v); newCfg.value = ''; drawCfg(); } } }, icon('plus'), 'إضافة')));
   };
   drawCfg();
+  const price = numInput({ value: pt.price ?? '', placeholder: 'اختياري' });
   const sgOpts = [{ v: '', l: 'بدون مقاسات (عدد إجمالي)' }, ...active('size_groups').map(g => ({ v: g.id, l: `${g.name} (${(g.sizes || []).join('، ')})` }))];
   const body = h('div', { class: 'form' },
     field('اسم القطعة', name, { req: true }),
     field('القسم', scopeBox),
     field('المقاسات', select(sgOpts, st.size_group_id || '', v => (st.size_group_id = v || null))),
-    field('التشكيلات (اختياري)', cfgBox, { hint: 'مثل البدلات: قطعتين / 3 قطع - بلوزة رز / 3 قطع - سنجل' }));
+    field('التشكيلات (اختياري)', cfgBox, { hint: 'مثل البدلات: قطعتين / 3 قطع - بلوزة رز / 3 قطع - سنجل' }),
+    field('سعر البيع الافتراضي للقطعة', price, { hint: 'بيتعبّى لحاله بعروض الأسعار، وبتقدر تغيّره' }));
   return formSheet(pt.id ? 'تعديل نوع قطعة' : 'نوع قطعة جديد', body, async () => {
     need(name.value, 'اكتب اسم القطعة');
-    const row = { name: name.value.trim(), scope: st.scope, size_group_id: st.size_group_id, configs: st.configs };
+    const row = { name: name.value.trim(), scope: st.scope, size_group_id: st.size_group_id, configs: st.configs, price: price.value === '' ? null : +price.value };
     if (pt.id) { await update('piece_types', pt.id, row); return pt.id; }
     return (await insert('piece_types', row)).id;
   });

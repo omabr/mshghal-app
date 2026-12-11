@@ -267,3 +267,6 @@ revoke execute on function public.auto_confirm_user() from public, anon, authent
 drop trigger if exists auto_confirm_user on auth.users;
 create trigger auto_confirm_user before insert on auth.users
 for each row execute function public.auto_confirm_user();
+
+-- ---------- سعر افتراضي لنوع القطعة (لعروض الأسعار) ----------
+alter table public.piece_types add column if not exists price numeric;
