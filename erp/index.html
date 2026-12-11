@@ -6,9 +6,11 @@
 <title>الحسابات · غُرزة</title>
 <meta name="theme-color" content="#06222e">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="الحسابات">
-<link rel="icon" href="../icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <style>
@@ -41,7 +43,7 @@ body.ro .ed{display:none!important}
 #auth .brand{display:flex;align-items:center;gap:10px;color:var(--mute)}#auth .brand img{width:34px;height:34px}
 .ferr{color:var(--bad);font-weight:700}.ferr:empty{display:none}
 </style>
-<div id="auth"><div class="box" id="authbox"><div class="brand"><img src="../icon.svg" alt=""><span>غُرزة · الحسابات</span></div><p class="mute">جاري التحميل…</p></div></div>
+<div id="auth"><div class="box" id="authbox"><div class="brand"><img src="icon.svg" alt=""><span>غُرزة · الحسابات</span></div><p class="mute">جاري التحميل…</p></div></div>
 
 <style>
 .app{display:grid;grid-template-columns:minmax(0,1fr);min-height:100dvh}
@@ -390,7 +392,7 @@ function baseOf(v){if(v.startsWith('ord-'))return 'orders';if(v.startsWith('stw-
 function drawNav(v){
   const base=baseOf(v),due=dueCh().length,ib=inbox().count;
   const bd=k=>k==='cheques'&&due?`<span class="bdg">${due}</span>`:k==='post'&&ib?`<span class="bdg">${ib}</span>`:'';
-  $('#side').innerHTML=`<div class="logo"><img src="../icon.svg" alt=""><div>${esc(company())}<small>الحسابات</small></div></div>`+
+  $('#side').innerHTML=`<div class="logo"><img src="icon.svg" alt=""><div>${esc(company())}<small>الحسابات</small></div></div>`+
     NAV.map(x=>typeof x==='string'?`<div class="g">${esc(x)}</div>`:`<a href="#${x[0]}" class="${x[0]===base?'on':''}">${icon(x[2])}${x[1]}${bd(x[0])}</a>`).join('')+
     `<div class="foot"><a href="../">${icon('back')}رجوع لغرزة (الطلبيات والمخزون)</a><a href="#" id="logout">${icon('logout')}تسجيل خروج</a><div class="me">${esc(PROF?.full_name||PROF?.username||'')} · ${EDIT?'تعديل':'عرض بس'}</div></div>`;
   $('#bnav').innerHTML=[['home','الرئيسية','home'],['post','الترحيل','post'],['orders','الطلبيات','orders'],['cheques','الشكات','cheques']].map(x=>`<a href="#${x[0]}" class="${x[0]===base?'on':''}">${icon(x[2])}${x[1]}${bd(x[0])}</a>`).join('')+`<button type="button" id="more">${icon('more')}المزيد</button>`;
@@ -1023,7 +1025,7 @@ addEventListener('keydown',e=>{if(e.key==='/'&&!dlg.open&&!/INPUT|SELECT|TEXTARE
 const LOGIN_DOMAIN='@ghurza.invalid';
 const hex=s=>[...new TextEncoder().encode(s)].map(b=>b.toString(16).padStart(2,'0')).join('');
 const loginEmail=v=>{v=String(v||'').trim();return v.includes('@')?v.toLowerCase():'u'+hex(v.toLowerCase())+LOGIN_DOMAIN};
-function gate(html){$('#app').hidden=true;$('#bnav').hidden=true;$('#auth').hidden=false;$('#authbox').innerHTML=`<div class="brand"><img src="../icon.svg" alt=""><span>غُرزة · الحسابات</span></div>${html}`}
+function gate(html){$('#app').hidden=true;$('#bnav').hidden=true;$('#auth').hidden=false;$('#authbox').innerHTML=`<div class="brand"><img src="icon.svg" alt=""><span>غُرزة · الحسابات</span></div>${html}`}
 function showLogin(msg){
   gate(`<h2>الحسابات</h2><p class="mute">ادخل بنفس اسم المستخدم وكلمة السر تبع غرزة.</p>
   <form id="authf" novalidate style="display:grid;gap:12px"><label>اسم المستخدم<input name="id" autocomplete="username" autocapitalize="none" dir="auto" required></label>
@@ -1063,6 +1065,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
   if(!data.session)showLogin();else await afterLogin(data.session.user);
   SB.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&READY)location.reload()});
 })();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('../sw.js',{scope:'../'}).catch(()=>{});
 }
 </script>
 </body>
