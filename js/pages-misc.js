@@ -9,25 +9,14 @@ import { orderCard, moveDetail, orderForm, quoteForm, movePicker } from './pages
 
 
 // ===================== الرئيسية =====================
-const TILE_DESC = { inventory: 'قماش وكلف وأثواب', sales: 'بيع للتجار', school: 'طلبيات المدارس', pro: 'طلبيات الجهات', quotes: 'للمدارس والجهات', workshops: 'خياطة، تطريز، طباعة', reports: 'وتصدير Excel', setup: 'البيانات والمستخدمين' };
 export function renderHome(root) {
   const name = (S.profile?.full_name || '').split(' ')[0];
   const hr = new Date().getHours();
-  root.append(h('div', { class: 'home-hero' },
-    h('div', { class: 'd' }, new Date().toLocaleDateString('ar-JO-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' })),
-    h('h1', null, (hr < 12 ? 'صباح الخير' : 'مساء الخير') + (name ? '، ' + name : '')),
-    h('button', { class: 'search-pill', onclick: globalSearch }, icon('search'), 'ابحث عن صنف، طلبية، مدرسة، مشغل…')));
-  const qa = [
-    ['school', 'تسجيل حركة', 'bolt', 'sch', quickMove, () => can('school', 'edit') || can('pro', 'edit')],
-    ['sales', 'بيع جديد', 'cart', 'sal', () => saleForm(), () => can('sales', 'edit')],
-    ['inventory', 'وارد للمخزون', 'inbox', 'inv', () => purchaseForm(), () => can('inventory', 'edit')],
-    ['quotes', 'عرض سعر', 'quote', 'quo', () => quoteForm(), () => can('quotes', 'edit')],
-  ].filter(x => x[5]());
-  if (qa.length) root.append(h('div', { class: 'qa', style: { gridTemplateColumns: `repeat(${qa.length},minmax(0,1fr))` } }, qa.map(([, l, ic, sec, fn]) => h('button', { 'data-sec': sec, onclick: fn }, h('span', { class: 'qi' }, icon(ic)), l))));
+  root.append(h('div', { class: 'hello' }, h('h1', null, (hr < 12 ? 'صباح الخير' : 'مساء الخير') + (name ? '، ' + name : '')),
+    h('button', { class: 'search-pill', onclick: globalSearch }, icon('search'), 'ابحث عن أي إشي…')));
   const ob = onboarding(); if (ob) root.append(ob);
-  root.append(h('div', { class: 'sec-t' }, h('h2', null, 'الأقسام')));
-  root.append(h('div', { class: 'tiles' }, SECTIONS.filter(s => s.k !== 'home' && can(s.k)).map(s =>
-    h('a', { class: 'tile', href: '#' + s.k, 'data-sec': s.sec }, h('div', { class: 'ti' }, icon(s.icon)), h('div', null, h('b', null, s.label), h('span', { class: 'd' }, TILE_DESC[s.k] || ''))))));
+  root.append(h('div', { class: 'big-tiles' }, SECTIONS.filter(s => s.k !== 'home' && !s.extra && can(s.k)).map(s =>
+    h('a', { class: 'btile', href: '#' + s.k, 'data-sec': s.sec }, h('span', { class: 'ti' }, icon(s.icon)), h('b', null, s.label)))));
 }
 // خطوات البداية لحساب جديد
 const OB_KEY = 'ghurza_ob_hide';
@@ -44,12 +33,12 @@ function onboarding() {
   ];
   const done = steps.filter(x => x[1]).length;
   if (done === steps.length) return null;
-  const pct = done / steps.length, C = 2 * Math.PI * 19;
-  const ring = h('div', { class: 'ring', html: `<svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="19" fill="none" stroke="#EDEAE3" stroke-width="5"/><circle cx="23" cy="23" r="19" fill="none" stroke="#0F6E6A" stroke-width="5" stroke-linecap="round" stroke-dasharray="${C * pct} ${C}" transform="rotate(-90 23 23)"/><text x="23" y="27" text-anchor="middle" font-size="12" font-weight="600" fill="#17202A">${done}/${steps.length}</text></svg>` });
-  return h('div', { class: 'start' },
-    h('div', { class: 'start-h' }, ring, h('div', { class: 'sp' }, h('b', null, 'خلّينا نجهّز التطبيق'), h('span', null, 'خطوات بسيطة وبتبلش شغلك')),
-      h('button', { class: 'icon-btn sm', 'aria-label': 'إخفاء', title: 'إخفاء', onclick(e) { try { localStorage.setItem(OB_KEY, '1'); } catch { /* */ } e.currentTarget.closest('.start').remove(); } }, icon('x'))),
-    steps.map(([l, ok, fn]) => h('button', { class: 'step' + (ok ? ' done' : ''), onclick: ok ? null : fn }, h('span', { class: 'ck' }, ok ? icon('check') : null), h('span', { class: 'sp' }, l), ok ? null : icon('chevL', 'go'))));
+  const open = () => {
+    const sh = sheet({ title: 'جهّز التطبيق', small: true, body: h('div', { class: 'start' },
+      steps.map(([l, ok, fn]) => h('button', { class: 'step' + (ok ? ' done' : ''), onclick: ok ? null : () => { sh.close(); setTimeout(fn, 200); } }, h('span', { class: 'ck' }, ok ? icon('check') : null), h('span', { class: 'sp' }, l), ok ? null : icon('chevL', 'go'))),
+      h('button', { class: 'btn ghost block', style: { marginTop: '10px' }, onclick() { try { localStorage.setItem(OB_KEY, '1'); } catch { /* */ } sh.close(); document.querySelector('.ob-line')?.remove(); } }, 'إخفاء هاي القائمة')) });
+  };
+  return h('button', { class: 'ob-line', onclick: open }, h('span', { class: 'ob-n' }, `${done}/${steps.length}`), h('span', { class: 'sp' }, h('b', null, 'جهّز التطبيق'), h('span', null, 'خطوات بسيطة لتبلش')), icon('chevL', 'go'));
 }
 // إضافة سريعة (زر +)
 export function quickAdd() {

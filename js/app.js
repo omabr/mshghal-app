@@ -33,6 +33,8 @@ function upOf(name, id) {
   if (name === 'home') return null;
   if (name === 'order') { const o = get('orders', id); return o?.kind === 'pro' ? ['pro', 'الزي المهني'] : ['school', 'الزي المدرسي']; }
   if ((name === 'reports' || name === 'setup') && id) return [name, name === 'reports' ? 'التقارير' : 'الإعدادات'];
+  if (name === 'inventory' && id) return ['inventory', 'المخزون'];
+  if (name === 'item') { const it = get('items', id); return it ? ['inventory-' + (it.cat === 'acc' ? 'acc' : 'fabric'), it.cat === 'acc' ? 'الكلف' : 'القماش'] : ['inventory', 'المخزون']; }
   if (name === 'party') { const k = get('parties', id)?.kind; return { school: ['school', 'الزي المدرسي'], org: ['pro', 'الزي المهني'], trader: ['sales', 'المبيعات'], supplier: ['inventory', 'المخزون'] }[k] || ['home', 'الرئيسية']; }
   return ROUTES[name].up || ['home', 'الرئيسية'];
 }
@@ -46,13 +48,18 @@ function buildShell() {
   view = h('main', { class: 'view', id: 'view' });
   topL = h('div', { class: 'top-l' });
   bell = h('button', { class: 'icon-btn round', 'aria-label': 'التنبيهات', title: 'التنبيهات', onclick: alertsSheet }, icon('bell'));
-  const top = h('header', { class: 'top' }, h('div', { class: 'top-in' }, topL,
-    h('button', { class: 'icon-btn round', 'aria-label': 'بحث', title: 'بحث', onclick: globalSearch }, icon('search')), bell,
-    h('button', { class: 'icon-btn round', 'aria-label': 'الحساب', title: 'الحساب', onclick: userMenu }, icon('user'))));
+  // يمين: زر القائمة (التقارير والإعدادات والحساب) — يسار: بحث وتنبيهات
+  const top = h('header', { class: 'top' }, h('div', { class: 'top-in' },
+    h('button', { class: 'icon-btn round menu-btn', 'aria-label': 'القائمة', title: 'القائمة', onclick: openDrawer }, icon('menu')),
+    topL,
+    h('button', { class: 'icon-btn round', 'aria-label': 'بحث', title: 'بحث', onclick: globalSearch }, icon('search')), bell));
+  const navA = s => h('a', { class: 'nav-a', href: '#' + s.k, 'data-k': s.k, 'data-sec': s.sec }, h('span', { class: 'ni' }, icon(s.icon)), s.label);
   side = h('aside', { class: 'side' }, brandEl(true),
     h('button', { class: 'btn primary block new', onclick: quickAdd }, icon('plus'), 'إضافة سريعة'),
-    SECTIONS.filter(s => s.k === 'home' || can(s.k)).map(s => h('a', { class: 'nav-a', href: '#' + s.k, 'data-k': s.k, 'data-sec': s.sec }, h('span', { class: 'ni' }, icon(s.icon)), s.label)),
-    h('div', { class: 'foot' }, h('button', { class: 'nav-a', style: { width: '100%', border: 0, background: 'none' }, onclick: userMenu }, h('span', { class: 'ni' }, icon('user')), S.profile?.full_name || S.user?.email || '')));
+    SECTIONS.filter(s => !s.extra && (s.k === 'home' || can(s.k))).map(navA),
+    h('div', { class: 'foot' },
+      SECTIONS.filter(s => s.extra && can(s.k)).map(s => h('a', { class: 'nav-a sm', href: '#' + s.k, 'data-k': s.k, 'data-sec': s.sec }, icon(s.icon), s.label)),
+      h('button', { class: 'nav-a sm', onclick: userMenu }, icon('user'), h('span', { class: 'el' }, S.profile?.full_name || S.user?.email || 'الحساب'))));
   const tb = [['home', 'الرئيسية', 'home'], ['school', 'المدرسي', 'school'], ['+', '', 'plus'], ['pro', 'المهني', 'brief'], ['inventory', 'المخزون', 'box']];
   tabbar = h('nav', { class: 'tabbar' }, tb.map(([k, l, ic]) => k === '+'
     ? h('a', { class: 'plus', href: 'javascript:void 0', 'aria-label': 'إضافة سريعة', onclick(e) { e.preventDefault(); quickAdd(); } }, h('span', { class: 'pb' }, icon('plus')))
@@ -62,12 +69,33 @@ function buildShell() {
     tabbar);
   app.append(shell);
 }
+// القائمة الجانبية (من اليمين)
+function openDrawer() {
+  if (document.querySelector('.drawer-back')) return;
+  const close = () => { back.classList.remove('open'); setTimeout(() => back.remove(), 220); document.body.style.overflow = ''; };
+  const it = (l, ic, fn, cls) => h('button', { class: 'dr-i ' + (cls || ''), onclick() { close(); setTimeout(fn, 160); } }, h('span', { class: 'mi' }, icon(ic)), h('span', { class: 'sp' }, l));
+  const p = S.profile;
+  const panel = h('nav', { class: 'drawer', 'aria-label': 'القائمة' },
+    h('div', { class: 'dr-h' }, brandEl(true), h('button', { class: 'icon-btn sm', 'aria-label': 'إغلاق', onclick: close }, icon('x'))),
+    h('div', { class: 'dr-user' }, h('span', { class: 'av' }, icon('user')), h('div', null, h('b', null, p?.full_name || S.user?.email || 'الحساب'), h('span', null, p?.role === 'admin' ? 'مدير' : 'موظف'))),
+    h('div', { class: 'dr-list' },
+      can('reports') ? it('التقارير', 'chart', () => (location.hash = 'reports')) : null,
+      can('setup') ? it('الإعدادات', 'sliders', () => (location.hash = 'setup')) : null),
+    h('div', { class: 'dr-list foot' },
+      S.mode === 'cloud' ? it('تحديث البيانات', 'refresh', refresh) : null,
+      S.mode === 'cloud' ? it('تسجيل خروج', 'logout', signOut, 'danger') : null));
+  const back = h('div', { class: 'drawer-back' }, panel);
+  back.addEventListener('mousedown', e => { if (e.target === back) close(); });
+  document.body.append(back);
+  document.body.style.overflow = 'hidden';
+  requestAnimationFrame(() => back.classList.add('open'));
+}
 function userMenu() {
   const items = [
     S.mode === 'cloud' ? ['تحديث البيانات', 'refresh', refresh] : null,
-    can('setup') ? ['الإعدادات', 'sliders', () => (location.hash = 'setup')] : null,
     S.mode === 'cloud' ? ['تسجيل خروج', 'logout', signOut, 'danger'] : null,
   ].filter(Boolean);
+  if (!items.length) { toast('هذي نسخة تجريبية'); return; }
   menuSheet((S.profile?.full_name || S.user?.email || 'الحساب') + ' · ' + (S.profile?.role === 'admin' ? 'مدير' : 'موظف'), items);
 }
 function drawTop(name, id) {

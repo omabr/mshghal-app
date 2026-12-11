@@ -4,14 +4,14 @@ import { S, settings } from './db.js';
 
 export const SECTIONS = [
   { k: 'home', label: 'الرئيسية', icon: 'home', sec: 'home' },
-  { k: 'inventory', label: 'المخزون', icon: 'box', sec: 'inv' },
-  { k: 'sales', label: 'المبيعات', icon: 'cart', sec: 'sal' },
   { k: 'school', label: 'الزي المدرسي', icon: 'school', sec: 'sch' },
   { k: 'pro', label: 'الزي المهني', icon: 'brief', sec: 'pro' },
+  { k: 'inventory', label: 'المخزون', icon: 'box', sec: 'inv' },
+  { k: 'sales', label: 'المبيعات', icon: 'cart', sec: 'sal' },
   { k: 'quotes', label: 'عروض الأسعار', icon: 'quote', sec: 'quo' },
   { k: 'workshops', label: 'المشاغل', icon: 'scissors', sec: 'wsh' },
-  { k: 'reports', label: 'التقارير', icon: 'chart', sec: 'rep' },
-  { k: 'setup', label: 'الإعدادات', icon: 'sliders', sec: 'set' },
+  { k: 'reports', label: 'التقارير', icon: 'chart', sec: 'rep', extra: true },
+  { k: 'setup', label: 'الإعدادات', icon: 'sliders', sec: 'set', extra: true },
 ];
 export const PERM_SECTIONS = SECTIONS.filter(s => s.k !== 'home');
 

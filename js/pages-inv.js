@@ -142,18 +142,28 @@ function rollBack(l, it) {
 
 // ===================== صفحة المخزون =====================
 const inv = { tab: 'fabric', q: '' };
-export function renderInventory(root) {
+export function renderInventory(root, sub) {
   const items = active('items');
   const fab = items.filter(i => i.cat === 'fabric'), acc = items.filter(i => i.cat === 'acc');
   const ed = can('inventory', 'edit');
-  root.append(pageHead({ title: 'المخزون', ic: 'box', actions: ed ? [btn('إضافة', 'plus', () => menuSheet('إضافة للمخزون', [
+  const addMenu = cat => ed ? [btn('إضافة', 'plus', () => menuSheet('إضافة للمخزون', [
     ['وارد / شراء (أثواب أو كلف)', 'inbox', () => purchaseForm()],
-    ['صنف جديد', 'tag', guard(async () => { const id = await itemForm({}, { cat: inv.tab === 'acc' ? 'acc' : 'fabric' }); if (id) go('item-' + id); })],
+    ['صنف جديد', 'tag', guard(async () => { const id = await itemForm({}, { cat: cat || 'fabric' }); if (id) go('item-' + id); })],
     ['جرد صنف', 'layers', () => pickItem('جرد صنف', adjustForm)],
-  ]), 'primary')] : [] }));
-  const rerender = () => { root.innerHTML = ''; renderInventory(root); };
-  root.append(segTabs([['fabric', 'القماش', fab.length], ['acc', 'الكلف', acc.length], ['moves', 'الحركات']], inv.tab, k => { inv.tab = k; rerender(); }));
-  if (inv.tab === 'moves') { root.append(movesList()); return; }
+  ]), 'primary')] : [];
+  // الصفحة الأولى: اختار قماش أو كلف
+  if (!['fabric', 'acc', 'moves'].includes(sub)) {
+    root.append(pageHead({ title: 'المخزون', ic: 'box', actions: addMenu() }));
+    const lowN = l => l.filter(isLow).length;
+    const card = (k, label, ic, list) => h('a', { class: 'btile wide', href: '#inventory-' + k, 'data-sec': 'inv' }, h('span', { class: 'ti' }, icon(ic)),
+      h('div', null, h('b', null, label), h('span', { class: 'd' }, `${list.length} صنف`, lowN(list) ? h('em', null, ` · ${lowN(list)} قليل`) : null)), icon('chevL', 'go'));
+    root.append(h('div', { class: 'big-tiles two' }, card('fabric', 'القماش', 'roll', fab), card('acc', 'الكلف', 'button', acc)));
+    root.append(h('a', { class: 'link-row', href: '#inventory-moves' }, icon('layers'), 'سجل حركات المخزون', icon('chevL', 'go')));
+    return;
+  }
+  inv.tab = sub;
+  if (sub === 'moves') { root.append(pageHead({ title: 'حركات المخزون', ic: 'layers' })); root.append(movesList()); return; }
+  root.append(pageHead({ title: sub === 'acc' ? 'الكلف' : 'القماش', ic: sub === 'acc' ? 'button' : 'roll', actions: addMenu(sub) }));
   root.append(h('div', { class: 'toolbar' }, searchBox(inv.q, 'ابحث بالاسم أو اللون…', v => { inv.q = v; drawList(); })));
   const listBox = h('div');
   root.append(listBox);

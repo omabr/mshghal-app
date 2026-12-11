@@ -49,6 +49,7 @@ export const ICONS = {
   star:'<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
   whats:'<path d="M3 21l1.6-4.7A8.5 8.5 0 1 1 8 19.6z"/><path d="M9 9.5c.4 2.3 2.2 4.1 4.5 4.6l1.2-1.2 2 1-.4 1.6c-3.8.4-7.7-3.5-7.3-7.3L10.6 7.8l1 2z"/>',
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  menu:'<path d="M4 7h16M4 12h16M4 17h10"/>',
   dots:'<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
   upload:'<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
   download:'<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
