@@ -1,6 +1,6 @@
 // تشغيل التطبيق: الدخول، الهيكل، التنقل
 import { h, icon, toast, field, input, $ } from './core.js';
-import { S, connect, loadAll, loadProfile, signIn, signUp, signOut, settings, get, subscribe } from './db.js';
+import { S, connect, loadAll, loadProfile, signIn, signUp, signOut, settings, get, subscribe, loginName } from './db.js';
 import { SECTIONS, can, framed, menuSheet, brandEl } from './ui.js';
 import { renderInventory, renderItem, renderSales, renderSale } from './pages-inv.js';
 import { renderOrders, renderOrder, renderQuotes, renderQuote } from './pages-orders.js';
@@ -59,7 +59,7 @@ function buildShell() {
     SECTIONS.filter(s => !s.extra && (s.k === 'home' || can(s.k))).map(navA),
     h('div', { class: 'foot' },
       SECTIONS.filter(s => s.extra && can(s.k)).map(s => h('a', { class: 'nav-a sm', href: '#' + s.k, 'data-k': s.k, 'data-sec': s.sec }, icon(s.icon), s.label)),
-      h('button', { class: 'nav-a sm', onclick: userMenu }, icon('user'), h('span', { class: 'el' }, S.profile?.full_name || S.user?.email || 'الحساب'))));
+      h('button', { class: 'nav-a sm', onclick: userMenu }, icon('user'), h('span', { class: 'el' }, S.profile?.full_name || loginName(S.profile) || 'الحساب'))));
   const tb = [['home', 'الرئيسية', 'home'], ['school', 'المدرسي', 'school'], ['+', '', 'plus'], ['pro', 'المهني', 'brief'], ['inventory', 'المخزون', 'box']];
   tabbar = h('nav', { class: 'tabbar' }, tb.map(([k, l, ic]) => k === '+'
     ? h('a', { class: 'plus', href: 'javascript:void 0', 'aria-label': 'إضافة سريعة', onclick(e) { e.preventDefault(); quickAdd(); } }, h('span', { class: 'pb' }, icon('plus')))
@@ -77,7 +77,7 @@ function openDrawer() {
   const p = S.profile;
   const panel = h('nav', { class: 'drawer', 'aria-label': 'القائمة' },
     h('div', { class: 'dr-h' }, brandEl(true), h('button', { class: 'icon-btn sm', 'aria-label': 'إغلاق', onclick: close }, icon('x'))),
-    h('div', { class: 'dr-user' }, h('span', { class: 'av' }, icon('user')), h('div', null, h('b', null, p?.full_name || S.user?.email || 'الحساب'), h('span', null, p?.role === 'admin' ? 'مدير' : 'موظف'))),
+    h('div', { class: 'dr-user' }, h('span', { class: 'av' }, icon('user')), h('div', null, h('b', null, p?.full_name || loginName(p) || 'الحساب'), h('span', null, p?.role === 'admin' ? 'مدير' : 'موظف'))),
     h('div', { class: 'dr-list' },
       can('reports') ? it('التقارير', 'chart', () => (location.hash = 'reports')) : null,
       can('setup') ? it('الإعدادات', 'sliders', () => (location.hash = 'setup')) : null),
@@ -96,7 +96,7 @@ function userMenu() {
     S.mode === 'cloud' ? ['تسجيل خروج', 'logout', signOut, 'danger'] : null,
   ].filter(Boolean);
   if (!items.length) { toast('هذي نسخة تجريبية'); return; }
-  menuSheet((S.profile?.full_name || S.user?.email || 'الحساب') + ' · ' + (S.profile?.role === 'admin' ? 'مدير' : 'موظف'), items);
+  menuSheet((S.profile?.full_name || loginName(S.profile) || 'الحساب') + ' · ' + (S.profile?.role === 'admin' ? 'مدير' : 'موظف'), items);
 }
 function drawTop(name, id) {
   topL.innerHTML = '';
@@ -147,7 +147,7 @@ function authScreen(msg) {
   const card = h('div', { class: 'auth-card' });
   const draw = (note) => {
     card.innerHTML = '';
-    const name = input({ autocomplete: 'name' }), email = input({ type: 'email', autocomplete: 'email', inputmode: 'email', dir: 'ltr' }), pass = input({ type: 'password', autocomplete: mode === 'in' ? 'current-password' : 'new-password', dir: 'ltr' });
+    const name = input({ autocomplete: 'name' }), email = input({ autocomplete: 'username', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', dir: 'auto', placeholder: mode === 'in' ? '' : 'اسم قصير بدون فراغات' }), pass = input({ type: 'password', autocomplete: mode === 'in' ? 'current-password' : 'new-password', dir: 'ltr' });
     const err = h('div', { class: 'alert bad', hidden: true });
     const go = h('button', { class: 'btn primary block', type: 'submit' }, mode === 'in' ? 'دخول' : 'إنشاء حساب');
     const form = h('form', { class: 'form', onsubmit: async e => {
@@ -157,11 +157,11 @@ function authScreen(msg) {
         else {
           if (!name.value.trim()) throw new Error('اكتب اسمك');
           const ok = await signUp(email.value.trim(), pass.value, name.value.trim());
-          if (ok) await afterLogin(); else { mode = 'in'; draw('تم إنشاء الحساب. إذا وصلك إيميل تأكيد، أكّده وبعدين سجّل دخول.'); }
+          if (ok) await afterLogin(); else { mode = 'in'; draw('تم إنشاء الحساب، سجّل دخول.'); }
         }
       } catch (ex) { err.textContent = ex.message; err.hidden = false; } finally { go.disabled = false; }
     } },
-      mode === 'up' ? field('الاسم', name) : null, field('الإيميل', email), field('كلمة السر', pass), err, go);
+      mode === 'up' ? field('اسمك', name) : null, field('اسم المستخدم', email), field('كلمة السر', pass, { hint: mode === 'up' ? '6 خانات على الأقل' : null }), err, go);
     card.append(h('img', { class: 'logo', src: 'icon.svg', alt: '' }), h('h1', null, 'غُرزة'),
       h('p', null, mode === 'in' ? 'أهلاً فيك، سجّل دخول لتكمل شغلك' : 'حساب جديد — بيحتاج تفعيل من المدير'),
       note || msg ? h('div', { class: 'alert info', style: { marginBottom: '14px' } }, icon('info'), note || msg) : null, form,

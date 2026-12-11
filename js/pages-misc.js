@@ -1,6 +1,6 @@
 // الرئيسية، المشاغل، التقارير، الإعدادات، البحث العام
 import { h, icon, sheet, field, input, numInput, select, seg, toast, ask, empty, chip, fmt, round, today, fdate, match, sumObj, sizesText, imageToDataURL, daysSince, addDays, combo } from './core.js';
-import { S, all, active, get, update, upsertSettings, settings, fetchAudit, importAll, resetDemo, TABLES } from './db.js';
+import { S, all, active, get, update, upsertSettings, settings, fetchAudit, importAll, resetDemo, TABLES, loginName } from './db.js';
 import { ORDER_KIND, MOVE_KIND, KIND_LABEL, STOCK_KIND, SALE_STATUS, orderCalc, orderMoves, orderStatus, isLate, isDone, orderNo, orderMaterials, lineLabel, partyName, wsName, wtName, ptName, sewId, finishTypes, itemLabel, itemQty, itemRolls, isLow, lowItems, workshopCalc, piecesByStage, quoteTotal, quoteStatus, userName, colorName } from './logic.js';
 import { pageHead, btn, guard, can, isAdmin, go, docPreview, table, zero, exportXlsx, downloadBlob, PERM_SECTIONS, SECTIONS, segTabs, searchBox, row, avatar, menuSheet, contactBtns } from './ui.js';
 import { saleForm, purchaseForm } from './pages-inv.js';
@@ -365,7 +365,7 @@ export function renderSetup(root, id) {
     else {
       box.append(h('div', { class: 'alert info', style: { marginBottom: '12px' } }, icon('info'), 'الموظف بيسجّل حساب من شاشة الدخول، وبيضل موقوف لحد ما تفعّله من هون وتحدد صلاحياته.'));
       box.append(h('div', { class: 'card list' }, all('profiles').map(p => h('div', { class: 'li' }, h('div', { class: 'av' }, icon('user')),
-        h('div', { class: 'lt' }, h('b', null, p.full_name || p.email), h('span', null, p.email)),
+        h('div', { class: 'lt' }, h('b', null, p.full_name || loginName(p)), h('span', null, 'اسم الدخول: ' + loginName(p))),
         h('div', { class: 'row-g' }, chip(p.role === 'admin' ? 'مدير' : 'موظف', 'acc'), chip(p.active ? 'مفعّل' : 'موقوف', p.active ? 'ok' : 'warn'), p.id !== S.user?.id ? h('button', { class: 'icon-btn sm', 'aria-label': 'تعديل', onclick: () => userForm(p) }, icon('edit')) : null)))));
     }
   } else if (t === 'backup') {
@@ -410,7 +410,7 @@ function userForm(p) {
     h('div', { class: 'row-g' }, h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: st.active, onchange(e) { st.active = e.target.checked; } }), 'الحساب مفعّل'),
       h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: st.role === 'admin', onchange(e) { st.role = e.target.checked ? 'admin' : 'staff'; } }), 'مدير (كل الصلاحيات)')),
     field('الصلاحيات لكل قسم (للموظف)', permRows));
-  const s = sheet({ title: p.email, body, actions: [h('button', { class: 'btn ghost', onclick: () => s.close() }, 'إلغاء'), h('button', { class: 'btn primary', onclick: guard(async () => { await update('profiles', p.id, st); toast('تم الحفظ'); s.close(); }) }, icon('check'), 'حفظ')] });
+  const s = sheet({ title: p.full_name || loginName(p), body, actions: [h('button', { class: 'btn ghost', onclick: () => s.close() }, 'إلغاء'), h('button', { class: 'btn primary', onclick: guard(async () => { await update('profiles', p.id, st); toast('تم الحفظ'); s.close(); }) }, icon('check'), 'حفظ')] });
 }
 
 // ===================== البحث العام =====================

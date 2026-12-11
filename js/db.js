@@ -163,22 +163,42 @@ export async function loadProfile() {
   S.profile = data;
   return data;
 }
-export async function signIn(email, password) {
-  const { data, error } = await S.sb.auth.signInWithPassword({ email, password });
+// الدخول باسم المستخدم: بنحوّل الاسم لإيميل داخلي ثابت (ما بينبعتله إشي)
+export const LOGIN_DOMAIN = '@ghurza.invalid';
+const hex = str => [...new TextEncoder().encode(str)].map(b => b.toString(16).padStart(2, '0')).join('');
+export const cleanUsername = u => String(u || '').trim().toLowerCase();
+export function loginEmail(id) {
+  const v = String(id || '').trim();
+  return v.includes('@') ? v.toLowerCase() : 'u' + hex(cleanUsername(v)) + LOGIN_DOMAIN;
+}
+// اسم الدخول للعرض (اسم المستخدم أو الإيميل الحقيقي)
+export function loginName(p) {
+  if (!p) return '';
+  if (p.username) return p.username;
+  const e = p.email || '';
+  if (e.endsWith(LOGIN_DOMAIN)) { try { return new TextDecoder().decode(new Uint8Array(e.slice(1, -LOGIN_DOMAIN.length).match(/../g).map(x => parseInt(x, 16)))); } catch { /* */ } }
+  return e;
+}
+export async function signIn(id, password) {
+  if (!String(id || '').trim()) throw new Error('اكتب اسم المستخدم');
+  const { data, error } = await S.sb.auth.signInWithPassword({ email: loginEmail(id), password });
   if (error) throw new Error(trAuth(error.message));
   S.user = data.user;
 }
-export async function signUp(email, password, full_name) {
-  const { data, error } = await S.sb.auth.signUp({ email, password, options: { data: { full_name } } });
+export async function signUp(id, password, full_name) {
+  const v = String(id || '').trim();
+  const isMail = v.includes('@');
+  if (!isMail && !/^\S{2,15}$/.test(v)) throw new Error('اسم المستخدم لازم يكون من 2 لـ 15 حرف، وبدون فراغات');
+  const { data, error } = await S.sb.auth.signUp({ email: loginEmail(v), password, options: { data: { full_name, username: isMail ? null : cleanUsername(v) } } });
   if (error) throw new Error(trAuth(error.message));
   S.user = data.session ? data.user : null;
   return !!data.session;
 }
 export async function signOut() { if (S.sb) await S.sb.auth.signOut(); location.reload(); }
 function trAuth(m) {
-  if (/Invalid login/i.test(m)) return 'الإيميل أو كلمة السر غير صحيحة';
+  if (/Invalid login/i.test(m)) return 'اسم المستخدم أو كلمة السر غلط';
   if (/Email not confirmed/i.test(m)) return 'لازم تأكد الإيميل أولاً من الرسالة اللي وصلتك';
-  if (/already registered/i.test(m)) return 'هذا الإيميل مسجّل من قبل';
+  if (/already registered|already been registered|duplicate/i.test(m)) return 'اسم المستخدم هذا مأخوذ، اختار اسم ثاني';
   if (/at least 6/i.test(m)) return 'كلمة السر لازم تكون 6 خانات على الأقل';
   return m;
 }

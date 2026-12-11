@@ -38,7 +38,7 @@ export function ptSizes(ptId) {
   const pt = get('piece_types', ptId);
   return pt?.size_group_id ? (get('size_groups', pt.size_group_id)?.sizes || []) : [];
 }
-export function userName(id) { const p = get('profiles', id); return p?.full_name || p?.email || ''; }
+export function userName(id) { const p = get('profiles', id); return p?.full_name || p?.username || ''; }
 
 // ---------- المخزون ----------
 let mm = { v: -1 };

@@ -320,3 +320,18 @@ begin
     end if;
   end loop;
 end $$;
+
+-- ====================================================================
+-- الدخول باسم المستخدم: الاسم بيتحوّل لإيميل داخلي u<hex>@ghurza.invalid
+-- ====================================================================
+alter table public.profiles add column if not exists username text;
+create unique index if not exists profiles_username_key on public.profiles (lower(username)) where username is not null;
+create or replace function public.handle_new_user() returns trigger language plpgsql security definer set search_path to 'public' as $function$
+declare first boolean;
+begin
+  select not exists(select 1 from public.profiles) into first;
+  insert into public.profiles(id, email, full_name, username, role, active)
+  values (new.id, new.email, coalesce(new.raw_user_meta_data->>'full_name', ''), nullif(new.raw_user_meta_data->>'username', ''),
+          case when first then 'admin' else 'staff' end, first);
+  return new;
+end $function$;
